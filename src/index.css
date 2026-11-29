@@ -1,10 +1,21 @@
 :root {
+  /* Nero dello spazio e puntini chiari, con l'azzurro macOS della cartella come unico accento */
   --text: #a1a1aa;
   --text-h: #f4f4f5;
-  --bg: #09090b;
+  --bg: #000000;
   --surface: #18181b;
-  --border: #27272a;
-  --accent: #5f5bf2;
+  --border: rgba(255, 255, 255, 0.1);
+  --accent: #0a84ff;
+
+  /* Vetro scuro: pannelli sfocati sopra quello che c'è dietro */
+  --glass: rgba(22, 22, 26, 0.55);
+  --glass-strong: rgba(38, 38, 44, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(20px) saturate(160%);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 44px -14px rgba(0, 0, 0, 0.75),
+    0 2px 6px rgba(0, 0, 0, 0.4);
 
   font: 16px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color-scheme: dark;

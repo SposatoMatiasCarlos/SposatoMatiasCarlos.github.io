@@ -1,0 +1,182 @@
+/* Il <dialog> è solo il contenitore: la scheda di vetro è l'<article> dentro */
+.project-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  overflow: visible;
+}
+
+.project-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.project-dialog[open] {
+  animation: project-dialog-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.project-dialog[open]::backdrop {
+  animation: project-dialog-fade 200ms ease;
+}
+
+.project-dialog__card {
+  position: relative;
+  box-sizing: border-box;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 28px 28px 26px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow);
+}
+
+.project-dialog__card:focus {
+  outline: none;
+}
+
+.project-dialog__kind {
+  margin: 0 40px 6px 0;
+  font: 0.72rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.project-dialog h2 {
+  margin: 0 40px 14px 0;
+  font-size: 1.6rem;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-h);
+}
+
+.project-dialog__description {
+  margin: 0 0 18px;
+  font-size: 0.97rem;
+  line-height: 1.6;
+  color: #c9c9d0;
+}
+
+.project-dialog__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-dialog__tags li {
+  padding: 3px 10px;
+  font: 0.74rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+}
+
+.project-dialog__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.project-dialog__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  font: inherit;
+  font-size: 0.93rem;
+  font-weight: 500;
+  color: var(--text-h);
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.project-dialog__link:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.project-dialog__link--primary {
+  color: #000000;
+  background: var(--text-h);
+  border-color: var(--text-h);
+}
+
+.project-dialog__link--primary:hover {
+  color: #ffffff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.project-dialog__close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--text-h);
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.project-dialog__close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.project-dialog__close:focus-visible,
+.project-dialog__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .project-dialog__card {
+    padding: 24px 22px 22px;
+    border-radius: 20px;
+  }
+
+  .project-dialog h2 {
+    font-size: 1.4rem;
+  }
+}
+
+@keyframes project-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes project-dialog-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-dialog[open],
+  .project-dialog[open]::backdrop {
+    animation: none;
+  }
+}
