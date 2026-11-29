@@ -3,7 +3,7 @@
 export const categories = [
   { id: 'software', label: 'software', color: 'violet' },
   { id: 'systems', label: 'systems', color: 'green' },
-  { id: 'data', label: 'data & finance', color: 'amber' },
+  { id: 'data', label: 'data analysis', color: 'amber' },
 ];
 
 // Progetti mostrati nella cartella della Home: cliccandone uno si apre la sua scheda.

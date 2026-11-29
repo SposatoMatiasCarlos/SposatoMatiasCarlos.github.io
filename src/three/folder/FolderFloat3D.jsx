@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Text, useCursor } from '@react-three/drei';
 import { AlwaysDepth, LessEqualDepth, MathUtils, Mesh, Vector3 } from 'three';
+import { FOLDER_FONT } from './font.js';
 import { folderBack, pill, roundedRect } from './shapes.js';
 
 // Versione 3D di "Folder Float" (reactbits.dev/micro/folder-float):
@@ -74,6 +75,15 @@ const COLORS = {
   item: '#f5f5f5',
   ink: '#111111',
   label: '#f5f5f5',
+};
+
+// Font delle scritte (vedi font.js), con i caratteri da preparare tutti insieme. Senza un font
+// troika ne cercava uno su una CDN, con tre richieste in fila, e la cartella restava invisibile
+// finché non arrivava. Ogni scritta sta anche in un suo Suspense: se il font tarda, la cartella
+// si vede lo stesso
+const TEXT = {
+  font: FOLDER_FONT,
+  characters: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 &/-.,',
 };
 
 // Per le note ancora dentro la cartella: invisibili, non devono nemmeno intercettare il mouse
@@ -245,16 +255,19 @@ function Note({ item, category, index, count, target, palette, state, reduce, on
       >
         <meshStandardMaterial color={hovered ? palette.hover : COLORS.item} roughness={0.45} />
       </mesh>
-      <Text
-        position={[0, 0, 0.03]}
-        userData={{ note: item.id }}
-        fontSize={FONT}
-        color={hovered ? palette.ink : COLORS.ink}
-        anchorX="center"
-        anchorY="middle"
-      >
-        {item.title}
-      </Text>
+      <Suspense fallback={null}>
+        <Text
+          {...TEXT}
+          position={[0, 0, 0.03]}
+          userData={{ note: item.id }}
+          fontSize={FONT}
+          color={hovered ? palette.ink : COLORS.ink}
+          anchorX="center"
+          anchorY="middle"
+        >
+          {item.title}
+        </Text>
+      </Suspense>
     </group>
   );
 }
@@ -322,7 +335,7 @@ function CategoryFolder({ category, index, count, target, palette, geometry, sta
     // La scritta compare quando la cartella è quasi fuori e svanisce mentre si posa; lo sfondo le
     // tiene attorno una zona sgombra, che cresce e cala con lei
     const shown = MathUtils.clamp((p - 0.6) / 0.3, 0, 1) * (1 - Math.min(m / 0.3, 1));
-    label.current.fillOpacity = shown;
+    if (label.current) label.current.fillOpacity = shown; // la scritta c'è quando c'è il font
     if (onZone) onZone(index, g.visible && shown > 0 ? labelZone(g, textWidth.current, shown, camera, size) : null);
   });
 
@@ -342,21 +355,25 @@ function CategoryFolder({ category, index, count, target, palette, geometry, sta
           </mesh>
         </group>
       </group>
-      <Text
-        ref={label}
-        position={[0, -SUB_LABEL_GAP, 0.06]}
-        fontSize={SUB_FONT}
-        color={COLORS.label}
-        anchorX="center"
-        anchorY="top"
-        raycast={noRaycast}
-        onSync={mesh => {
-          const bounds = mesh.textRenderInfo?.blockBounds;
-          if (bounds) textWidth.current = bounds[2] - bounds[0];
-        }}
-      >
-        {category.label}
-      </Text>
+      <Suspense fallback={null}>
+        <Text
+          {...TEXT}
+          ref={label}
+          position={[0, -SUB_LABEL_GAP, 0.06]}
+          fontSize={SUB_FONT}
+          color={COLORS.label}
+          fillOpacity={0}
+          anchorX="center"
+          anchorY="top"
+          raycast={noRaycast}
+          onSync={mesh => {
+            const bounds = mesh.textRenderInfo?.blockBounds;
+            if (bounds) textWidth.current = bounds[2] - bounds[0];
+          }}
+        >
+          {category.label}
+        </Text>
+      </Suspense>
       <mesh
         ref={hit}
         position={[0, (top - bottom) / 2, 0.2]}
@@ -389,6 +406,8 @@ function CategoryFolder({ category, index, count, target, palette, geometry, sta
 // onPulse(color): quando si apre una cartella, col suo colore (lo sfondo fa partire un'onda di
 // luce): la cartella grande quando si apre, quella di una categoria quando ci si è posata sopra
 // onEdge(color): il colore dei bordi della galassia per la cartella aperta (null: quello di partenza)
+// onReady(): una volta, quando la cartella è stata disegnata con la sua scritta (o dopo un secondo,
+// se il font tarda): da lì la scena si può mostrare
 function FolderFloat3D({
   items,
   categories,
@@ -399,6 +418,7 @@ function FolderFloat3D({
   onLabelZone,
   onPulse,
   onEdge,
+  onReady,
 }) {
   const viewport = useThree(s => s.viewport);
   const [hovering, setHovering] = useState(false);
@@ -415,6 +435,7 @@ function FolderFloat3D({
   const tint = useRef(null); // la categoria di cui la cartella grande ha il colore
   const edgeShown = useRef(null); // il colore chiesto per i bordi della galassia (vedi onEdge)
   const labelBase = useRef(0); // larghezza della scritta label, misurata
+  const ready = useRef({ since: null, label: false, sent: false }); // vedi onReady
   const hint = useRef({ shown: 0, x: 0, v: 0 }); // secondi in vista e molla dell'accenno
   const clock = useThree(s => s.clock);
   useCursor(hovering);
@@ -495,12 +516,24 @@ function FolderFloat3D({
     const width = bounds[2] - bounds[0];
     if (mesh.text === label) labelBase.current = width;
     if (labelBase.current) onLabelChange?.(width / labelBase.current);
+    ready.current.label = true;
   };
 
   useFrame(({ pointer }, delta) => {
     const st = state.current;
     const isOpen = st.open;
     const k = reduce ? 1000 : 9;
+
+    // Pronta da mostrare (vedi onReady): la cartella si disegna da questo fotogramma, la scritta
+    // quando troika l'ha impaginata
+    const r = ready.current;
+    if (!r.sent) {
+      r.since ??= clock.elapsedTime;
+      if (r.label || clock.elapsedTime - r.since > 1) {
+        r.sent = true;
+        onReady?.();
+      }
+    }
 
     // Accenno (vedi HINT). Niente se la cartella è già stata aperta, se il puntatore ci è sopra
     // prima del momento (l'ha già trovata) o se il sistema chiede meno movimento
@@ -589,16 +622,19 @@ function FolderFloat3D({
               </mesh>
             </group>
 
-            <Text
-              position={[0, LABEL_Y, 0.1]}
-              fontSize={LABEL_SIZE}
-              color={COLORS.label}
-              anchorX="center"
-              anchorY="top"
-              onSync={onLabelSync}
-            >
-              {text}
-            </Text>
+            <Suspense fallback={null}>
+              <Text
+                {...TEXT}
+                position={[0, LABEL_Y, 0.1]}
+                fontSize={LABEL_SIZE}
+                color={COLORS.label}
+                anchorX="center"
+                anchorY="top"
+                onSync={onLabelSync}
+              >
+                {text}
+              </Text>
+            </Suspense>
           </group>
 
           {grouped &&
