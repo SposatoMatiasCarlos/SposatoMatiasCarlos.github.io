@@ -1,7 +1,24 @@
 import { useEffect, useRef } from 'react';
 import './ProjectDialog.css';
 
-// Scheda di un progetto: titolo, descrizione (in inglese), tecnologie e link.
+// Un link della scheda: quelli verso altri siti si aprono in una nuova scheda del browser, con ↗
+function CardLink({ href, primary, children }) {
+  const external = href.startsWith('http');
+  return (
+    <a
+      className={`project-dialog__link ${primary ? 'project-dialog__link--primary' : ''}`}
+      href={href}
+      {...(external && { target: '_blank', rel: 'noopener noreferrer' })}
+    >
+      {children}
+      {external && <span aria-hidden="true">↗</span>}
+    </a>
+  );
+}
+
+// Scheda di un progetto: titolo, descrizione, tecnologie e link.
+// Serve anche per la scheda "About me" (vedi data/profile.js), che al posto di repo e page ha
+// links: [{ label, href }], il primo in evidenza, e tagsLabel come nome della lista di tag.
 // È un <dialog> nativo: tiene il focus dentro e si chiude con Esc, col × o cliccando fuori.
 // onOpenPage(page): apre la pagina interna del progetto (la sua GitHub Page), se ce l'ha.
 function ProjectDialog({ project, onClose, onOpenPage }) {
@@ -39,25 +56,38 @@ function ProjectDialog({ project, onClose, onOpenPage }) {
           <p className="project-dialog__kind">{project.kind}</p>
           <h2 id="project-dialog-title">{project.name}</h2>
           <p className="project-dialog__description">{project.description}</p>
-          <ul className="project-dialog__tags" aria-label="Built with">
+          <ul className="project-dialog__tags" aria-label={project.tagsLabel ?? 'Built with'}>
             {project.tags.map(tag => (
               <li key={tag}>{tag}</li>
             ))}
           </ul>
           <div className="project-dialog__links">
-            {project.page && (
-              <button type="button" className="project-dialog__link project-dialog__link--primary" onClick={() => onOpenPage(project.page)}>
-                {project.pageLabel}
-              </button>
+            {project.links ? (
+              <>
+                <CardLink href={project.links[0].href} primary>
+                  {project.links[0].label}
+                </CardLink>
+                {/* Gli altri restano insieme: se non c'è posto vanno a capo in coppia, non uno da solo */}
+                <div className="project-dialog__link-group">
+                  {project.links.slice(1).map(link => (
+                    <CardLink key={link.href} href={link.href}>
+                      {link.label}
+                    </CardLink>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                {project.page && (
+                  <button type="button" className="project-dialog__link project-dialog__link--primary" onClick={() => onOpenPage(project.page)}>
+                    {project.pageLabel}
+                  </button>
+                )}
+                <CardLink href={project.repo} primary={!project.page}>
+                  GitHub
+                </CardLink>
+              </>
             )}
-            <a
-              className={`project-dialog__link ${project.page ? '' : 'project-dialog__link--primary'}`}
-              href={project.repo}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              GitHub <span aria-hidden="true">↗</span>
-            </a>
           </div>
         </article>
       )}

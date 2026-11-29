@@ -101,7 +101,7 @@ void main() {
   tone = max(tone, 1.0 - exp(-galaxy * 2.6));
   // Cometa
   tone = max(tone, comet(center));
-  // Dietro la scritta "progetti" pochi puntini, così si legge
+  // Dietro la scritta "projects" pochi puntini, così si legge
   tone *= smoothstep(0.75, 1.35, length((center - uLabel.xy) / uLabel.zw));
 
   float ink = 0.0;

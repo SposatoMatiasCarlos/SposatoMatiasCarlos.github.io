@@ -22,7 +22,7 @@ class ErrorBoundary extends Component {
     if (!this.state.error) return this.props.children;
     return (
       <main className="error-boundary">
-        <h1>Qualcosa è andato storto</h1>
+        <h1>Something went wrong</h1>
         <pre>{String(this.state.error?.message ?? this.state.error)}</pre>
       </main>
     );
