@@ -5,9 +5,12 @@
 // - SKY: tutto lo schermo diviso in celle. Per ogni cella la luce della galassia e del nucleo
 //   (attorno alla cartella) si confronta con una soglia a rumore blu: se la supera, la cella ha
 //   un puntino, più grande dove c'è più luce. Così anche la galassia è fatta di puntini sulla
-//   griglia, come il resto. Ci sono poi stelle di sfondo, stelle a quattro punte e stella cadente.
+//   griglia, come il resto. Ci sono poi stelle di sfondo, stelle a quattro punte, comete,
+//   satelliti e stelle cadenti (dove e quando, lo decide events.js).
 // Coordinate: px reali con y verso il basso. Il disco della galassia è schiacciato
 // (inclinazione) e ruotato sullo schermo (angolo), con la cartella al centro.
+
+import { FLARES } from './events.js';
 
 export const SPARKLES = 4;
 
@@ -39,6 +42,10 @@ uniform float uGlow;      // luce del nucleo: cresce quando la cartella si apre
 uniform vec4 uSparkles[${SPARKLES}]; // x, y, lunghezza dei raggi, fase
 uniform vec4 uMeteor;     // stella cadente: testa x, y, angolo della direzione, intensità (0 = nessuna)
 uniform float uMeteorLen; // lunghezza della scia
+uniform vec4 uComet;      // cometa: testa x, y, angolo della direzione, intensità (0 = nessuna)
+uniform float uCometLen;  // lunghezza della coda
+uniform vec3 uSatellite;  // satellite: x, y, luce (0 = nessuno)
+uniform vec4 uFlares[${FLARES}];     // stelle che si accendono: x, y, lunghezza dei raggi, (non usato)
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -49,6 +56,25 @@ float hash(vec2 p) {
 // Interleaved gradient noise: soglie distribuite in modo uniforme, senza grumi
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// Cometa: una testa luminosa e una coda che si allarga e si spegne dietro di lei
+float comet(vec2 c) {
+  if (uComet.w <= 0.0) return 0.0;
+  vec2 dir = vec2(cos(uComet.z), sin(uComet.z));
+  vec2 v = c - uComet.xy;
+  float behind = -dot(v, dir);
+  float across = v.x * dir.y - v.y * dir.x;
+  float head = exp(-dot(v, v) / (uCell * uCell * 7.0));
+  float k = behind / uCometLen;
+  float width = uCell * (1.6 + 6.0 * k);
+  float tail = behind > 0.0 && k < 1.0 ? (1.0 - k) * exp(-across * across / (width * width)) : 0.0;
+  return (head + tail * 0.85) * uComet.w;
+}
+
+// Un puntino tondo di raggio r centrato in c, sfumato sul bordo
+float disc(vec2 p, vec2 c, float r) {
+  return 1.0 - smoothstep(r - 0.8, r + 0.8, length(p - c));
 }
 
 // Distanza dal nucleo nel piano del disco, in raggi della galassia
@@ -73,6 +99,8 @@ void main() {
   // Galassia: la luce delle sue stelle in questa cella, con una saturazione morbida
   float galaxy = texture2D(uGalaxy, (cell + 0.5) / uGrid).r;
   tone = max(tone, 1.0 - exp(-galaxy * 2.6));
+  // Cometa
+  tone = max(tone, comet(center));
   // Dietro la scritta "progetti" pochi puntini, così si legge
   tone *= smoothstep(0.75, 1.35, length((center - uLabel.xy) / uLabel.zw));
 
@@ -96,6 +124,22 @@ void main() {
     }
   }
 
+  // Stelle che si accendono per un attimo: una piccola croce di puntini, come quelle fisse
+  for (int i = 0; i < ${FLARES}; i++) {
+    vec4 s = uFlares[i];
+    if (s.z <= 0.0) continue;
+    vec2 sc = (floor(s.xy / uCell) + 0.5) * uCell;
+    vec2 d = abs(cc - sc);
+    float along = d.y < uCell * 0.5 ? d.x : d.x < uCell * 0.5 ? d.y : 1e5;
+    float f = 1.0 - along / max(s.z, 1.0);
+    if (f > 0.0) ink = max(ink, disc(p, cc, uCell * mix(0.1, 0.48, f * f)));
+  }
+
+  // Satellite: un solo puntino che avanza di cella in cella e lampeggia
+  if (uSatellite.z > 0.0) {
+    ink = max(ink, disc(p, (floor(uSatellite.xy / uCell) + 0.5) * uCell, uCell * 0.42 * uSatellite.z));
+  }
+
   // Stella cadente: una scia di puntini che si rimpiccioliscono dietro la testa
   if (uMeteor.w > 0.0) {
     vec2 dir = vec2(cos(uMeteor.z), sin(uMeteor.z));
@@ -115,8 +159,15 @@ void main() {
   if (pick > 0.75) {
     vec2 star = (floor((sg + vec2(hash(sg), hash(sg + 9.1))) * 24.0) + 0.5) * uCell;
     float twinkle = 0.6 + 0.4 * sin(uTime * (0.7 + pick) + pick * 50.0);
-    float rr = uCell * (0.22 + 0.2 * hash(sg + 5.3)) * twinkle;
-    ink = max(ink, (1.0 - smoothstep(rr - 0.8, rr + 0.8, length(p - star))) * uReveal);
+    ink = max(ink, disc(p, star, uCell * (0.22 + 0.2 * hash(sg + 5.3)) * twinkle) * uReveal);
+  }
+  // E un secondo strato di stelline più piccole e fitte, che pulsano più piano
+  vec2 tg = floor(p / (uCell * 10.0));
+  float tiny = hash(tg + 41.3);
+  if (tiny > 0.84 && tone < 0.05) {
+    vec2 star = (floor((tg + vec2(hash(tg + 2.2), hash(tg + 7.7))) * 10.0) + 0.5) * uCell;
+    float twinkle = 0.5 + 0.5 * sin(uTime * (0.4 + tiny) + tiny * 90.0);
+    ink = max(ink, disc(p, star, uCell * 0.2 * twinkle) * uReveal);
   }
 
   gl_FragColor = vec4(mix(uBg, mix(uDot, uDotOuter, smoothstep(0.3, 1.0, r)), ink), 1.0);

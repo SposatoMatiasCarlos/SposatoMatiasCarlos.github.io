@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createSkyEvents, FLARES } from './events.js';
 import { GALAXY_FRAG, GALAXY_VERT, SKY_FRAG, SKY_VERT, SPARKLES } from './shader.js';
 import './StippleSpace.css';
 
@@ -6,12 +7,12 @@ import './StippleSpace.css';
 // progetti, che ne è il nucleo (vedi shader.js). Le sue stelle vengono sommate su una griglia e
 // disegnate come puntini, con lo stesso dithering del resto del cielo. Quando la cartella si apre
 // il nucleo si accende e la galassia accelera un po'. Attorno, stelle che pulsano e ogni tanto
-// una stella cadente. All'inizio la galassia si accende dal centro. Senza WebGL resta il fondo nero.
+// una cometa, un satellite o una stella cadente (vedi events.js).
+// All'inizio la galassia si accende dal centro. Senza WebGL resta il fondo nero.
 
 const FPS = 30; // movimenti lenti: bastano 30 fotogrammi al secondo, e si risparmia batteria
 const REVEAL = 2.4; // secondi in cui la galassia si accende
 const SPLAT = 3; // celle coperte dalla luce diffusa di una stella
-const METEOR = { every: [10, 16], duration: 1.1, travel: 0.32, length: 170 }; // secondi, frazione dello schermo, px
 
 // Stelle a quattro punte negli angoli: posizione in frazione dello schermo e lunghezza dei raggi in px
 const SPARKLE_SPOTS = {
@@ -141,14 +142,15 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
     let size = null; // { width, height, dpr, spot, count, cols, rows }
     let light = 0;
     let spin = 0;
-    let meteor = { at: 7 }; // la prima passa dopo qualche secondo
+    const events = createSkyEvents();
+    const flares = new Float32Array(FLARES * 4);
     let raf = 0;
     let start = 0;
     let last = 0;
 
     const draw = (t, dt) => {
       if (!size) return;
-      const { width, height, dpr, spot, count, cols, rows } = size;
+      const { width, dpr, spot, count, cols, rows } = size;
       // La luce del nucleo sale e scende morbida; aperta la cartella, la galassia gira più svelta
       const target = glow?.current ?? 0;
       light += reduce ? target - light : (target - light) * Math.min(1, dt * 3);
@@ -193,25 +195,17 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       gl.uniform1f(sky.u('uGlow'), light);
       gl.uniform3f(sky.u('uDisk'), Math.cos(tilt), roll, radius);
 
-      // Stella cadente: parte in alto a sinistra e scende in diagonale
-      if (!reduce && t >= meteor.at) {
-        const k = (t - meteor.at) / METEOR.duration;
-        if (!meteor.from) {
-          meteor.angle = 0.45 + (Math.random() - 0.5) * 0.3;
-          meteor.from = [(0.04 + Math.random() * 0.35) * width, (0.03 + Math.random() * 0.15) * height];
-        }
-        if (k < 1) {
-          const travel = METEOR.travel * Math.max(width, height) * k;
-          const x = meteor.from[0] + Math.cos(meteor.angle) * travel;
-          const y = meteor.from[1] + Math.sin(meteor.angle) * travel;
-          gl.uniform4f(sky.u('uMeteor'), x * dpr, y * dpr, meteor.angle, Math.sin(Math.PI * k));
-          gl.uniform1f(sky.u('uMeteorLen'), METEOR.length * dpr * Math.min(1, k * 3));
-        } else {
-          gl.uniform4f(sky.u('uMeteor'), 0, 0, 0, 0);
-          const [a, b] = METEOR.every;
-          meteor = { at: t + a + Math.random() * (b - a) };
-        }
-      }
+      // Stella cadente, cometa, satellite e stelle che si accendono (px CSS → px reali)
+      const now = events.update(t, reduce);
+      const { meteor, comet, satellite } = now;
+      gl.uniform4f(sky.u('uMeteor'), ...(meteor ? [meteor.x * dpr, meteor.y * dpr, meteor.angle, meteor.light] : [0, 0, 0, 0]));
+      gl.uniform1f(sky.u('uMeteorLen'), meteor ? meteor.length * dpr : 0);
+      gl.uniform4f(sky.u('uComet'), ...(comet ? [comet.x * dpr, comet.y * dpr, comet.angle, comet.light] : [0, 0, 0, 0]));
+      gl.uniform1f(sky.u('uCometLen'), comet ? comet.length * dpr : 1);
+      gl.uniform3f(sky.u('uSatellite'), ...(satellite ? [satellite.x * dpr, satellite.y * dpr, satellite.light] : [0, 0, 0]));
+      flares.fill(0);
+      now.flares.forEach((flare, i) => flares.set([flare.x * dpr, flare.y * dpr, flare.length * dpr, 0], i * 4));
+      gl.uniform4fv(sky.u('uFlares'), flares);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -223,6 +217,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       canvas.height = Math.round(height * dpr);
       const vertical = height > width;
       const box = folder(width, height);
+      events.resize(width, height);
       const step = cell * Math.min(Math.max(Math.min(width, height) / 900, 0.8), 1.1) * dpr;
       const cols = Math.ceil(canvas.width / step);
       const rows = Math.ceil(canvas.height / step);
