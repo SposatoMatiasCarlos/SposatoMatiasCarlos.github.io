@@ -4,7 +4,7 @@ import ProjectDialog from '../../components/ProjectDialog/ProjectDialog.jsx';
 import StippleSpace from '../../components/StippleSpace/StippleSpace.jsx';
 import { background } from '../../data/background.js';
 import { about, profile } from '../../data/profile.js';
-import { projects } from '../../data/projects.js';
+import { categories, projects } from '../../data/projects.js';
 import './Home.css';
 
 // La cartella 3D viene caricata a parte: finché three.js non è pronto si vede la lista
@@ -32,13 +32,31 @@ function Home({ setPage }) {
   const onOpenChange = useCallback(open => {
     glow.current = open ? 1 : 0;
   }, []);
+  // Larghezza della scritta sotto la cartella rispetto a "projects": quando diventa un percorso
+  // (projects / systems) lo sfondo allarga la zona sgombra attorno a lei
+  const labelWidth = useRef(1);
+  const onLabelChange = useCallback(ratio => {
+    labelWidth.current = ratio;
+  }, []);
+  // Zone sgombre attorno ai nomi delle categorie: le scrive la cartella 3D, le legge lo sfondo
+  const zones = useRef([]);
+  const onLabelZone = useCallback((index, zone) => {
+    zones.current[index] = zone;
+  }, []);
 
   return (
     <main className="home">
       {/* Sfondo a puntini: per cambiarlo vedi src/data/background.js */}
-      <StippleSpace {...background} glow={glow} />
+      <StippleSpace {...background} glow={glow} labelWidth={labelWidth} zones={zones} />
       <Suspense fallback={<ProjectList onSelect={setProject} />}>
-        <HomeScene projects={projects} onSelect={setProject} onOpenChange={onOpenChange} />
+        <HomeScene
+          projects={projects}
+          categories={categories}
+          onSelect={setProject}
+          onOpenChange={onOpenChange}
+          onLabelChange={onLabelChange}
+          onLabelZone={onLabelZone}
+        />
         {/* Per tastiera e screen reader: nascosta finché non riceve il focus */}
         <ProjectList onSelect={setProject} className="home__list--a11y" />
       </Suspense>
