@@ -7,7 +7,8 @@ import { folderBack, pill, roundedRect } from './shapes.js';
 // Versione 3D di "Folder Float" (reactbits.dev/micro/folder-float):
 // una cartella che si apre e si chiude con un clic (o un tap) e da cui
 // le note escono a molla, restando a fluttuare sopra di essa.
-// Un clic in un punto vuoto la richiude.
+// Un clic in un punto vuoto la richiude. Se nessuno la apre, dopo qualche secondo
+// accenna ad aprirsi, una volta sola (vedi HINT).
 // Da usare dentro <Scene>.
 
 // Misure in unità three.js: cartella piccola stile macOS, note a grandezza piena
@@ -27,6 +28,13 @@ const LABEL_Y = -0.12;
 const LABEL_SIZE = 0.11;
 const CENTER_Y = (H + TAB + LABEL_Y - LABEL_SIZE) / 2; // centro verticale di cartella + etichetta
 const STAGGER = 0.045;
+
+// Accenno ad aprirsi, perché si capisca che la cartella si apre (sul telefono non c'è il cursore
+// che cambia): se resta chiusa per `at` secondi, contati solo mentre si vede, sale di `lift`,
+// socchiude il fronte di `angle` e alza un po' il foglio, con una piccola molla; dopo `up`
+// secondi torna giù. Una volta per visita: `hinted` vale anche tornando alla Home.
+const HINT = { at: 4, up: 0.4, length: 1.6, lift: 0.06, angle: MathUtils.degToRad(10), paper: H * 0.08 };
+let hinted = false;
 
 // Azzurro delle cartelle di macOS (materiali senza tone mapping, che lo spegnerebbe)
 const COLORS = {
@@ -182,6 +190,7 @@ function FolderFloat3D({ items, label = 'projects', onSelect, onOpenChange }) {
   const root = useRef();
   const front = useRef();
   const paper = useRef();
+  const hint = useRef({ shown: 0, x: 0, v: 0 }); // secondi in vista e molla dell'accenno
   const clock = useThree(s => s.clock);
   useCursor(hovering);
 
@@ -209,11 +218,29 @@ function FolderFloat3D({ items, label = 'projects', onSelect, onOpenChange }) {
   };
 
   useFrame(({ pointer }, delta) => {
-    // Il fronte si piega in avanti, il foglio sale
     const isOpen = state.current.open;
     const k = reduce ? 1000 : 9;
-    front.current.rotation.x = MathUtils.damp(front.current.rotation.x, isOpen ? OPEN_ANGLE : REST_ANGLE, k, delta);
-    paper.current.position.y = MathUtils.damp(paper.current.position.y, isOpen ? H * 0.65 : H * 0.45, k, delta);
+
+    // Accenno (vedi HINT). Niente se la cartella è già stata aperta, se il puntatore ci è sopra
+    // prima del momento (l'ha già trovata) o se il sistema chiede meno movimento
+    let peek = 0;
+    if (!hinted) {
+      const h = hint.current;
+      // Lo stesso passo della molla: il tempo con la scheda del browser in secondo piano non conta
+      h.shown += Math.min(delta, 1 / 30);
+      const t = h.shown - HINT.at;
+      if (reduce || isOpen || (hovering && t < 0) || t > HINT.length) {
+        hinted = true;
+      } else if (t > 0) {
+        stepSpring(h, t < HINT.up ? 1 : 0, delta, 14);
+        peek = h.x;
+      }
+    }
+
+    // Il fronte si piega in avanti, il foglio sale
+    front.current.rotation.x = MathUtils.damp(front.current.rotation.x, isOpen ? OPEN_ANGLE : REST_ANGLE + peek * HINT.angle, k, delta);
+    paper.current.position.y = MathUtils.damp(paper.current.position.y, isOpen ? H * 0.65 : H * 0.45 + peek * HINT.paper, k, delta);
+    root.current.position.y = MathUtils.damp(root.current.position.y, peek * HINT.lift, 20, delta);
     // Leggera inclinazione verso il puntatore per dare profondità
     if (!reduce) {
       root.current.rotation.y = MathUtils.damp(root.current.rotation.y, pointer.x * 0.25, 4, delta);
