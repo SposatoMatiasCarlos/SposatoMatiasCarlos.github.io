@@ -168,6 +168,17 @@ function stepOut(s, out, index, count, st, now, delta, reduce) {
 
 const easeInOut = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+// Tempo della cartella, in secondi: quello dell'orologio di R3F, che però riparte da zero quando
+// la scena si ferma e riprende (dietro una scheda aperta, vedi HomeScene). Qui invece riprende da
+// dove era, così le note, le cartelle posate e gli altri tempi restano com'erano. clock.elapsedTime
+// non cambia durante un fotogramma: tutte le parti della cartella vedono lo stesso tempo
+function folderTime(clock, time) {
+  const raw = clock.elapsedTime;
+  if (raw < time.raw) time.offset += time.raw - raw;
+  time.raw = raw;
+  return raw + time.offset;
+}
+
 // Quanto la cartella della categoria `id` si è posata sulla cartella grande: 0 al suo posto,
 // 1 posata (allora sparisce, e la cartella grande ha preso il suo colore)
 function mergeAt(st, id, now, reduce) {
@@ -198,7 +209,7 @@ function labelZone(group, width, amount, camera, size) {
   return [cx, cy, Math.abs(ex - cx) * amount, Math.abs(cy - ey) * amount];
 }
 
-function Note({ item, category, index, count, target, palette, state, reduce, onSelect, setHovering }) {
+function Note({ item, category, index, count, target, palette, state, time, reduce, onSelect, setHovering }) {
   const group = useRef();
   const mesh = useRef();
   const spring = useRef({ x: 0, v: 0 });
@@ -209,7 +220,7 @@ function Note({ item, category, index, count, target, palette, state, reduce, on
   useFrame(({ clock }, delta) => {
     const g = group.current;
     const st = state.current;
-    const now = clock.elapsedTime;
+    const now = folderTime(clock, time.current);
     // Fuori quando la cartella è aperta sulla sua categoria (o, senza categorie, quando è aperta)
     const goal = stepOut(spring.current, st.open && st.category === category, index, count, st, now, delta, reduce);
     const p = spring.current.x;
@@ -275,7 +286,7 @@ function Note({ item, category, index, count, target, palette, state, reduce, on
 // Cartella di una categoria: esce dalla cartella grande come le note e, scelta, ci si posa sopra
 // diventando grande quanto lei (vedi mergeAt). Puntatore e clic li prende un rettangolo invisibile
 // davanti a cartella e scritta, così rispondono anche gli spazi tra un pezzo e l'altro
-function CategoryFolder({ category, index, count, target, palette, geometry, state, reduce, onZone, onOpen, setHovering }) {
+function CategoryFolder({ category, index, count, target, palette, geometry, state, time, reduce, onZone, onOpen, setHovering }) {
   const group = useRef();
   const body = useRef();
   const front = useRef();
@@ -292,7 +303,7 @@ function CategoryFolder({ category, index, count, target, palette, geometry, sta
   useFrame(({ clock, camera, size }, delta) => {
     const g = group.current;
     const st = state.current;
-    const now = clock.elapsedTime;
+    const now = folderTime(clock, time.current);
     const out = st.open && st.category === null;
     // Quella scelta resta fuori: da lì si posa sulla cartella grande
     const goal = stepOut(spring.current, out || st.category === category.id, index, count, st, now, delta, reduce);
@@ -438,6 +449,7 @@ function FolderFloat3D({
   const ready = useRef({ since: null, label: false, sent: false }); // vedi onReady
   const hint = useRef({ shown: 0, x: 0, v: 0 }); // secondi in vista e molla dell'accenno
   const clock = useThree(s => s.clock);
+  const time = useRef({ raw: 0, offset: 0 }); // vedi folderTime
   useCursor(hovering);
 
   const reduce = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
@@ -482,7 +494,7 @@ function FolderFloat3D({
   const setView = (open, next = null) => {
     const st = state.current;
     if (st.open === open && st.category === next) return;
-    const now = clock.elapsedTime;
+    const now = folderTime(clock, time.current);
     const merges = { ...st.merges };
     // La cartella della categoria che si lascia torna al suo posto, quella scelta si posa
     if (st.category !== null && st.category !== next) {
@@ -523,13 +535,14 @@ function FolderFloat3D({
     const st = state.current;
     const isOpen = st.open;
     const k = reduce ? 1000 : 9;
+    const now = folderTime(clock, time.current);
 
     // Pronta da mostrare (vedi onReady): la cartella si disegna da questo fotogramma, la scritta
     // quando troika l'ha impaginata
     const r = ready.current;
     if (!r.sent) {
-      r.since ??= clock.elapsedTime;
-      if (r.label || clock.elapsedTime - r.since > 1) {
+      r.since ??= now;
+      if (r.label || now - r.since > 1) {
         r.sent = true;
         onReady?.();
       }
@@ -554,7 +567,7 @@ function FolderFloat3D({
     // Il colore è quello della categoria la cui cartella ci si è posata sopra, se c'è: cambia
     // mentre quella la copre, così il passaggio non si vede
     let tinted = null;
-    for (const id in st.merges) if (mergeAt(st, id, clock.elapsedTime, reduce) >= 1) tinted = id;
+    for (const id in st.merges) if (mergeAt(st, id, now, reduce) >= 1) tinted = id;
     if (tinted !== tint.current) {
       tint.current = tinted;
       const palette = paletteOf(tinted);
@@ -648,6 +661,7 @@ function FolderFloat3D({
                 palette={paletteOf(c.id)}
                 geometry={geometry}
                 state={state}
+                time={time}
                 reduce={reduce}
                 onZone={onLabelZone}
                 onOpen={openCategory}
@@ -666,6 +680,7 @@ function FolderFloat3D({
                 target={set.pos[i]}
                 palette={paletteOf(set.key)}
                 state={state}
+                time={time}
                 reduce={reduce}
                 onSelect={onSelect}
                 setHovering={setHovering}
