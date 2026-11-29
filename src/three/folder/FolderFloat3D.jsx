@@ -5,8 +5,9 @@ import { MathUtils, Mesh } from 'three';
 import { folderBack, pill, roundedRect } from './shapes.js';
 
 // Versione 3D di "Folder Float" (reactbits.dev/micro/folder-float):
-// una cartella che si apre al passaggio del mouse (o al tap) e da cui
+// una cartella che si apre e si chiude con un clic (o un tap) e da cui
 // le note escono a molla, restando a fluttuare sopra di essa.
+// Un clic in un punto vuoto la richiude.
 // Da usare dentro <Scene>.
 
 // Misure in unità three.js: cartella piccola stile macOS, note a grandezza piena
@@ -26,7 +27,6 @@ const LABEL_Y = -0.12;
 const LABEL_SIZE = 0.11;
 const CENTER_Y = (H + TAB + LABEL_Y - LABEL_SIZE) / 2; // centro verticale di cartella + etichetta
 const STAGGER = 0.045;
-const CLOSE_DELAY = 300; // ms prima di chiudere quando il mouse esce
 
 // Azzurro delle cartelle di macOS (materiali senza tone mapping, che lo spegnerebbe)
 const COLORS = {
@@ -172,14 +172,11 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
   );
 }
 
-// keepOpen: finché è vero la cartella non si chiude (es. mentre è aperta la scheda di un progetto)
 // onOpenChange(open): avvisa quando si apre o si chiude (lo sfondo ci accende la sua luce)
-function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, onOpenChange }) {
+function FolderFloat3D({ items, label = 'progetti', onSelect, onOpenChange }) {
   const viewport = useThree(s => s.viewport);
-  const [open, setOpenState] = useState(false);
   const [hovering, setHovering] = useState(false);
   const state = useRef({ open: false, changedAt: 0 });
-  const closeTimer = useRef();
   const root = useRef();
   const front = useRef();
   const paper = useRef();
@@ -191,7 +188,7 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, 
   // Su schermi stretti rimpicciolisce tutto (ma non troppo) e stringe le righe di note
   const scale = Math.min(1, viewport.width / 3.2);
   const spread = Math.min(2.2, (viewport.width / scale) / 2 - 0.3);
-  const { pos, rows } = useMemo(() => layout(items, spread), [items, spread]);
+  const { pos } = useMemo(() => layout(items, spread), [items, spread]);
 
   const backGeo = useMemo(() => folderBack(W, H, R, TAB), []);
   const frontGeo = useMemo(() => roundedRect(W, H * 0.76, R), []);
@@ -199,27 +196,14 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, 
     () => () => {
       backGeo.dispose();
       frontGeo.dispose();
-      clearTimeout(closeTimer.current);
     },
     [backGeo, frontGeo],
   );
 
-  const keep = useRef(keepOpen);
-  useEffect(() => {
-    keep.current = keepOpen;
-  }, [keepOpen]);
-
   const setOpen = next => {
-    clearTimeout(closeTimer.current);
-    if (!next && keep.current) return;
     if (state.current.open === next) return;
     state.current = { open: next, changedAt: clock.elapsedTime };
-    setOpenState(next);
     onOpenChange?.(next);
-  };
-  const scheduleClose = () => {
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY);
   };
 
   useFrame(({ pointer }, delta) => {
@@ -235,20 +219,6 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, 
     }
   });
 
-  // Solo il mouse apre col passaggio; col touch si usa il tap
-  const hoverHandlers = {
-    onPointerOver: e => {
-      if (e.nativeEvent.pointerType !== 'mouse') return;
-      setOpen(true);
-    },
-    onPointerOut: e => {
-      if (e.nativeEvent.pointerType !== 'mouse') return;
-      scheduleClose();
-    },
-  };
-
-  const zoneTop = H + TAB + LIFT + rows * ROW + 0.2;
-
   return (
     <>
       <ambientLight intensity={0.7} />
@@ -257,15 +227,7 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, 
 
       {/* Cartella + etichetta centrate sullo schermo */}
       <group position={[0, -CENTER_Y * scale, 0]} scale={scale}>
-        <group ref={root} {...hoverHandlers} onPointerMissed={() => setOpen(false)}>
-          {/* Zona invisibile sopra la cartella: tiene aperto mentre il mouse va verso le note */}
-          {open && (
-            <mesh position={[0, (H + zoneTop) / 2, 0.3]}>
-              <planeGeometry args={[spread * 2 + 0.4, zoneTop - H]} />
-              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-            </mesh>
-          )}
-
+        <group ref={root} onPointerMissed={() => setOpen(false)}>
           <group
             onClick={e => {
               // Il clic su una nota che sta davanti alla cartella è della nota

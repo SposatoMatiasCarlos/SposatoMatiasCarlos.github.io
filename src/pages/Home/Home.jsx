@@ -36,7 +36,7 @@ function Home({ setPage }) {
       {/* Sfondo a puntini: per cambiarlo vedi src/data/background.js */}
       <StippleSpace {...background} glow={glow} />
       <Suspense fallback={<ProjectList onSelect={setProject} />}>
-        <HomeScene projects={projects} onSelect={setProject} keepOpen={!!project} onOpenChange={onOpenChange} />
+        <HomeScene projects={projects} onSelect={setProject} onOpenChange={onOpenChange} />
         {/* Per tastiera e screen reader: nascosta finché non riceve il focus */}
         <ProjectList onSelect={setProject} className="home__list--a11y" />
       </Suspense>
