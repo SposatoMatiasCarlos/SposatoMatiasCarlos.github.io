@@ -1,11 +1,11 @@
 import Scene from '../../three/Scene.jsx';
 import FolderFloat3D from '../../three/folder/FolderFloat3D.jsx';
 
-function HomeScene({ projects, onSelect, keepOpen, onOpenChange }) {
+function HomeScene({ projects, onSelect, onOpenChange }) {
   return (
     <div className="home__scene">
       <Scene camera={{ position: [0, 0, 6.5], fov: 40 }}>
-        <FolderFloat3D items={projects} onSelect={onSelect} keepOpen={keepOpen} onOpenChange={onOpenChange} />
+        <FolderFloat3D items={projects} onSelect={onSelect} onOpenChange={onOpenChange} />
       </Scene>
     </div>
   );
