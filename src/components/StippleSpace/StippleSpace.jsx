@@ -1,16 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { createSkyEvents, FLARES } from './events.js';
-import { GALAXY_FRAG, GALAXY_VERT, LABELS, SKY_FRAG, SKY_VERT, SPARKLES } from './shader.js';
+import { GALAXY_FRAG, GALAXY_VERT, LABELS, PULSE_LIFE, PULSE_SPEED, PULSES, SKY_FRAG, SKY_VERT, SPARKLES } from './shader.js';
 import './StippleSpace.css';
 
 // Sfondo della Home: una galassia a spirale di puntini che gira piano attorno alla cartella dei
 // progetti, che ne è il nucleo (vedi shader.js). Le sue stelle vengono sommate su una griglia e
 // disegnate come puntini, con lo stesso dithering del resto del cielo. Quando la cartella si apre
-// il nucleo si accende e la galassia accelera un po'. Attorno, stelle che pulsano e ogni tanto
+// il nucleo si accende, la galassia accelera un po' e dal nucleo parte un'onda di luce del colore
+// della cartella (anche aprendo una categoria). Attorno, stelle che pulsano e ogni tanto
 // una cometa, un satellite o una stella cadente (vedi events.js).
 // All'inizio la galassia si accende dal centro. Senza WebGL resta il fondo nero.
 
-const FPS = 30; // movimenti lenti: bastano 30 fotogrammi al secondo, e si risparmia batteria
+const FPS = 40; // movimenti lenti: bastano 30 fotogrammi al secondo, e si risparmia batteria
 const REVEAL = 2.4; // secondi in cui la galassia si accende
 const SPLAT = 3; // celle coperte dalla luce diffusa di una stella
 
@@ -85,7 +86,7 @@ function createProgram(gl, vert, frag) {
 }
 
 // bg, dot: colori del fondo e dei puntini; dotOuter: colore dei puntini ai bordi della galassia
-// cell: distanza tra i puntini in px (su uno schermo alto 900 px)
+// (quello di partenza: vedi edge) · cell: distanza tra i puntini in px (su uno schermo alto 900 px)
 // galaxy: { stars, arms, twist, period, landscape, portrait } stelle sullo schermo più grande,
 // bracci, avvolgimento, secondi per un giro e, per schermi orizzontali e verticali,
 // { radius, tilt, roll }: raggio in frazione della larghezza, inclinazione e angolo in gradi
@@ -96,7 +97,11 @@ function createProgram(gl, vert, frag) {
 // la sua zona sgombra
 // zones: ref con le zone sgombre di altre scritte, [x, y, semiasse x, semiasse y] in px CSS
 // (o null), che la cartella 3D aggiorna a ogni fotogramma
-function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, className = '' }) {
+// pulse: ref con l'ultima onda di luce chiesta dalla cartella, { color }: ogni oggetto nuovo
+// fa partire dal nucleo un'onda che accende le stelle di quel colore
+// edge: ref con l'ultimo colore chiesto per i bordi della galassia, { color } (null: dotOuter):
+// ogni oggetto nuovo lo fa arrivare dal nucleo insieme all'onda
+function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, className = '' }) {
   const rootRef = useRef();
 
   useEffect(() => {
@@ -139,7 +144,6 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     gl.useProgram(sky.program);
     gl.uniform3fv(sky.u('uBg'), rgb(bg));
     gl.uniform3fv(sky.u('uDot'), rgb(dot));
-    gl.uniform3fv(sky.u('uDotOuter'), rgb(dotOuter));
     gl.uniform1i(sky.u('uGalaxy'), 0);
     gl.blendFunc(gl.ONE, gl.ONE); // le stelle si sommano: dove sono fitte c'è più luce
 
@@ -150,6 +154,16 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     const labels = new Float32Array(LABELS * 4);
     const zoneKey = () => JSON.stringify(zones?.current ?? null);
     let drawnZones = ''; // le zone dell'ultimo disegno, per il cielo fermo (vedi still)
+    // Onde di luce in corso, una per canale della texture della galassia: { at, color } o null
+    const waves = new Array(PULSES).fill(null);
+    let lastPulse = pulse?.current ?? null; // quelle chieste prima di adesso non partono
+    const pulseTimes = new Float32Array(PULSES);
+    const pulseColors = new Float32Array(PULSES * 3);
+    // Colore dei bordi della galassia: passa da edgeFrom a edgeTo con un fronte partito da edgeAt
+    let edgeFrom = rgb(dotOuter);
+    let edgeTo = edgeFrom;
+    let edgeAt = -Infinity;
+    let lastEdge = edge?.current ?? null; // come per le onde: conta solo quello chiesto da adesso
     let spin = 0;
     const events = createSkyEvents();
     const flares = new Float32Array(FLARES * 4);
@@ -164,6 +178,30 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       const target = glow?.current ?? 0;
       light += reduce ? target - light : (target - light) * Math.min(1, dt * 3);
       if (!reduce) spin += dt * ((Math.PI * 2) / galaxy.period) * (1 + 1.4 * light);
+      // Onde di luce: ne parte una quando la cartella la chiede, nel canale libero o in quello
+      // della più vecchia, e finisce dopo PULSE_LIFE secondi. Con meno movimento niente onde
+      if (pulse?.current && pulse.current !== lastPulse) {
+        lastPulse = pulse.current;
+        if (!reduce) {
+          let slot = waves.indexOf(null);
+          if (slot < 0) slot = waves.reduce((oldest, wave, i) => (wave.at < waves[oldest].at ? i : oldest), 0);
+          waves[slot] = { at: t, color: rgb(lastPulse.color) };
+        }
+      }
+      waves.forEach((wave, i) => {
+        if (wave && t - wave.at >= PULSE_LIFE) waves[i] = null;
+        pulseTimes[i] = waves[i] ? t - waves[i].at : -1;
+        if (waves[i]) pulseColors.set(waves[i].color, i * 3);
+      });
+      // Bordi della galassia: il colore nuovo parte dal nucleo con la velocità dell'onda (subito,
+      // con meno movimento). Se il cambio prima era a metà, si riparte dal suo colore d'arrivo
+      if ((edge?.current ?? null) !== lastEdge) {
+        lastEdge = edge.current;
+        edgeFrom = edgeTo;
+        edgeTo = rgb(lastEdge.color ?? dotOuter);
+        edgeAt = reduce ? -Infinity : t;
+      }
+      const edgeFront = Math.min((t - edgeAt) * PULSE_SPEED, 10);
       const tilt = rad(spot.tilt);
       const roll = rad(spot.roll);
       const radius = spot.radius * width * dpr;
@@ -181,6 +219,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       gl.uniform1f(stars.u('uTime'), t);
       gl.uniform1f(stars.u('uReveal'), reveal);
       gl.uniform1f(stars.u('uGlow'), light);
+      gl.uniform1fv(stars.u('uPulses'), pulseTimes);
       gl.uniform1f(stars.u('uSpin'), spin);
       gl.uniform1f(stars.u('uCosI'), Math.cos(tilt));
       gl.uniform1f(stars.u('uSinI'), Math.sin(tilt));
@@ -226,6 +265,10 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       flares.fill(0);
       now.flares.forEach((flare, i) => flares.set([flare.x * dpr, flare.y * dpr, flare.length * dpr, 0], i * 4));
       gl.uniform4fv(sky.u('uFlares'), flares);
+      gl.uniform3fv(sky.u('uPulseColors'), pulseColors);
+      gl.uniform3fv(sky.u('uEdgeFrom'), edgeFrom);
+      gl.uniform3fv(sky.u('uEdgeTo'), edgeTo);
+      gl.uniform1f(sky.u('uEdgeFront'), edgeFront);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -275,7 +318,10 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     const loop = now => {
       raf = requestAnimationFrame(loop);
       if (!start) start = last = now;
-      if (now - last < 1000 / FPS - 2) return;
+      // Mentre passa un'onda di luce (o il colore nuovo dei bordi) si disegna a 60 fotogrammi al
+      // secondo, come la cartella: a 30 un fronte così veloce andrebbe a scatti
+      const busy = waves.some(Boolean) || (now - start) / 1000 - edgeAt < 2 / PULSE_SPEED;
+      if (now - last < 1000 / (busy ? 60 : FPS) - 2) return;
       draw((now - start) / 1000, (now - last) / 1000);
       last = now;
     };
@@ -284,7 +330,8 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     // (la sua luce o le zone delle scritte)
     const still = () => {
       raf = requestAnimationFrame(still);
-      if ((glow?.current ?? 0) !== light || (labelWidth?.current ?? 1) !== wide || zoneKey() !== drawnZones) {
+      const changed = (edge?.current ?? null) !== lastEdge || zoneKey() !== drawnZones;
+      if ((glow?.current ?? 0) !== light || (labelWidth?.current ?? 1) !== wide || changed) {
         draw(REVEAL, 0);
       }
     };
@@ -299,7 +346,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones]);
+  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge]);
 
   return <div ref={rootRef} className={`stipple-space ${className}`} aria-hidden="true" />;
 }

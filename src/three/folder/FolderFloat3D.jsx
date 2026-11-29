@@ -56,15 +56,17 @@ const FOLDERS_DELAY = 0.14;
 const HINT = { at: 4, up: 0.4, length: 1.6, lift: 0.06, angle: MathUtils.degToRad(10), paper: H * 0.08 };
 let hinted = false;
 
-// Colori delle cartelle (retro e fronte) e delle loro note sotto il puntatore (pillola e scritta).
+// Colori delle cartelle (retro e fronte), delle loro note sotto il puntatore (pillola e scritta)
+// e dei bordi della galassia mentre la cartella è aperta (edge, pallido: da chiusa i bordi hanno
+// l'azzurro di partenza, dotOuter in src/data/background.js).
 // La cartella grande è blue, le categorie scelgono il loro in src/data/projects.js. I materiali
 // delle cartelle sono senza tone mapping, che spegnerebbe i colori
 const PALETTES = {
-  blue: { back: '#2b93e0', front: '#6ccbff', hover: '#0a84ff', ink: '#ffffff' },
-  violet: { back: '#8b5cf6', front: '#b99aff', hover: '#7c4dff', ink: '#ffffff' },
-  green: { back: '#1f9e5a', front: '#6ee7a0', hover: '#12924a', ink: '#ffffff' },
-  amber: { back: '#f08c1a', front: '#ffb84d', hover: '#f59e0b', ink: '#111111' },
-  pink: { back: '#e0488d', front: '#ff9fcb', hover: '#e5397f', ink: '#ffffff' },
+  blue: { back: '#2b93e0', front: '#6ccbff', hover: '#0a84ff', ink: '#ffffff', edge: '#afd9f4' },
+  violet: { back: '#8b5cf6', front: '#b99aff', hover: '#7c4dff', ink: '#ffffff', edge: '#cbaff4' },
+  green: { back: '#1f9e5a', front: '#6ee7a0', hover: '#12924a', ink: '#ffffff', edge: '#aff4cc' },
+  amber: { back: '#f08c1a', front: '#ffb84d', hover: '#f59e0b', ink: '#111111', edge: '#f4d6af' },
+  pink: { back: '#e0488d', front: '#ff9fcb', hover: '#e5397f', ink: '#ffffff', edge: '#f4afd1' },
 };
 
 const COLORS = {
@@ -383,8 +385,21 @@ function CategoryFolder({ category, index, count, target, palette, geometry, sta
 // onLabelChange(ratio): larghezza della scritta sotto la cartella rispetto a quella di label,
 // che cambia quando diventa un percorso (lo sfondo le tiene attorno una zona sgombra).
 // onLabelZone(index, zone): a ogni fotogramma, la zona sgombra attorno alla scritta della
-// cartella di categoria index (vedi labelZone), o null quando la scritta non si vede
-function FolderFloat3D({ items, categories, label = 'projects', onSelect, onOpenChange, onLabelChange, onLabelZone }) {
+// cartella di categoria index (vedi labelZone), o null quando la scritta non si vede.
+// onPulse(color): quando si apre una cartella, col suo colore (lo sfondo fa partire un'onda di
+// luce): la cartella grande quando si apre, quella di una categoria quando ci si è posata sopra
+// onEdge(color): il colore dei bordi della galassia per la cartella aperta (null: quello di partenza)
+function FolderFloat3D({
+  items,
+  categories,
+  label = 'projects',
+  onSelect,
+  onOpenChange,
+  onLabelChange,
+  onLabelZone,
+  onPulse,
+  onEdge,
+}) {
   const viewport = useThree(s => s.viewport);
   const [hovering, setHovering] = useState(false);
   // category: la categoria aperta (null: le cartelle delle categorie, o le note se non ce ne sono).
@@ -398,6 +413,7 @@ function FolderFloat3D({ items, categories, label = 'projects', onSelect, onOpen
   const backMat = useRef();
   const frontMat = useRef();
   const tint = useRef(null); // la categoria di cui la cartella grande ha il colore
+  const edgeShown = useRef(null); // il colore chiesto per i bordi della galassia (vedi onEdge)
   const labelBase = useRef(0); // larghezza della scritta label, misurata
   const hint = useRef({ shown: 0, x: 0, v: 0 }); // secondi in vista e molla dell'accenno
   const clock = useThree(s => s.clock);
@@ -456,6 +472,7 @@ function FolderFloat3D({ items, categories, label = 'projects', onSelect, onOpen
     state.current = { open, category: next, changedAt: now, enterAt, merges };
     setCategory(next);
     if (st.open !== open) onOpenChange?.(open);
+    if (open && !st.open) onPulse?.(PALETTES.blue.front);
   };
 
   // Indietro di un livello: dalla categoria alle categorie, da lì si chiude
@@ -510,6 +527,17 @@ function FolderFloat3D({ items, categories, label = 'projects', onSelect, onOpen
       const palette = paletteOf(tinted);
       backMat.current.color.set(palette.back);
       frontMat.current.color.set(palette.front);
+      // Si è appena posata la cartella di una categoria, o si è tornati dalla categoria alla
+      // cartella grande (che torna blue): parte l'onda del suo colore
+      if (tinted !== null || st.open) onPulse?.(palette.front);
+    }
+
+    // Bordi della galassia: il colore pallido della cartella aperta (quella grande o la
+    // categoria), che arriva con l'onda; da chiusa tornano al colore di partenza
+    const edge = st.open ? paletteOf(tinted).edge : null;
+    if (edge !== edgeShown.current) {
+      edgeShown.current = edge;
+      onEdge?.(edge);
     }
 
     // Il fronte si piega in avanti, il foglio sale

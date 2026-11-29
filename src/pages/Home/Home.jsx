@@ -43,11 +43,21 @@ function Home({ setPage }) {
   const onLabelZone = useCallback((index, zone) => {
     zones.current[index] = zone;
   }, []);
+  // Onda di luce: quando si apre una cartella lo sfondo fa partire dal nucleo un anello del suo colore
+  const pulse = useRef(null);
+  const onPulse = useCallback(color => {
+    pulse.current = { color };
+  }, []);
+  // Colore dei bordi della galassia: quello della cartella aperta, che arriva con l'onda
+  const edge = useRef(null);
+  const onEdge = useCallback(color => {
+    edge.current = { color };
+  }, []);
 
   return (
     <main className="home">
       {/* Sfondo a puntini: per cambiarlo vedi src/data/background.js */}
-      <StippleSpace {...background} glow={glow} labelWidth={labelWidth} zones={zones} />
+      <StippleSpace {...background} glow={glow} labelWidth={labelWidth} zones={zones} pulse={pulse} edge={edge} />
       <Suspense fallback={<ProjectList onSelect={setProject} />}>
         <HomeScene
           projects={projects}
@@ -56,6 +66,8 @@ function Home({ setPage }) {
           onOpenChange={onOpenChange}
           onLabelChange={onLabelChange}
           onLabelZone={onLabelZone}
+          onPulse={onPulse}
+          onEdge={onEdge}
         />
         {/* Per tastiera e screen reader: nascosta finché non riceve il focus */}
         <ProjectList onSelect={setProject} className="home__list--a11y" />
