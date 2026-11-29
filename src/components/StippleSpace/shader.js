@@ -15,6 +15,13 @@ import { FLARES } from './events.js';
 export const SPARKLES = 4;
 // Zone sgombre per le scritte: quella sotto la cartella e quelle delle cartelle delle categorie
 export const LABELS = 6;
+// Onde di luce che possono attraversare la galassia insieme (una per canale libero della texture
+// della galassia, il verde e il blu), e quanti secondi dura ognuna
+export const PULSES = 2;
+export const PULSE_LIFE = 0.9;
+// Velocità del fronte dell'onda, in raggi della galassia al secondo: con lui arriva anche il
+// nuovo colore dei bordi della galassia
+export const PULSE_SPEED = 1.6;
 
 export const SKY_VERT = `
 attribute vec2 aPos;
@@ -34,13 +41,16 @@ uniform float uTime;
 uniform float uReveal;
 uniform vec3 uBg;
 uniform vec3 uDot;
-uniform vec3 uDotOuter;   // puntini ai bordi della galassia, appena più freddi
+uniform vec3 uEdgeFrom;   // colore dei puntini ai bordi della galassia prima dell'ultimo cambio
+uniform vec3 uEdgeTo;     // e dopo (quello della cartella aperta), che arriva dal nucleo
+uniform float uEdgeFront; // fin dove è arrivato il colore nuovo, in raggi della galassia
 uniform sampler2D uGalaxy; // luce della galassia per cella (passata GALAXY)
 uniform vec2 uGrid;       // colonne e righe della griglia
 uniform vec2 uCenter;     // nucleo della galassia (il centro della cartella)
 uniform vec4 uLabels[${LABELS}]; // centro e semiassi delle scritte: lì la galassia si dirada (semiasse 0 = nessuna)
 uniform vec3 uDisk;       // coseno dell'inclinazione, angolo sullo schermo, raggio della galassia
 uniform float uGlow;      // luce del nucleo: cresce quando la cartella si apre
+uniform vec3 uPulseColors[${PULSES}]; // colori delle onde di luce (vedi GALAXY_VERT)
 uniform vec4 uSparkles[${SPARKLES}]; // x, y, lunghezza dei raggi, fase
 uniform vec4 uMeteor;     // stella cadente: testa x, y, angolo della direzione, intensità (0 = nessuna)
 uniform float uMeteorLen; // lunghezza della scia
@@ -98,9 +108,13 @@ void main() {
   // quando la cartella è aperta (il resto del nucleo lo fanno le stelle della galassia)
   float r = diskRadius(center);
   float tone = exp(-r * r * 140.0) * (0.55 + 0.4 * uGlow) * uReveal;
-  // Galassia: la luce delle sue stelle in questa cella, con una saturazione morbida
-  float galaxy = texture2D(uGalaxy, (cell + 0.5) / uGrid).r;
+  // Galassia: la luce delle sue stelle in questa cella, con una saturazione morbida. Nel verde e
+  // nel blu c'è la parte di quella luce che viene dalle due onde di luce (vedi GALAXY_VERT): i
+  // puntini dove è buona parte della luce prendono il colore dell'onda, gli altri restano bianchi
+  vec4 stars = texture2D(uGalaxy, (cell + 0.5) / uGrid);
+  float galaxy = stars.r;
   tone = max(tone, 1.0 - exp(-galaxy * 2.6));
+  vec2 tint = galaxy > 0.0 ? smoothstep(0.15, 0.45, stars.gb / galaxy) : vec2(0.0);
   // Cometa
   tone = max(tone, comet(center));
   // Dietro le scritte ("projects" e i nomi delle categorie) pochi puntini, così si leggono
@@ -175,7 +189,12 @@ void main() {
     ink = max(ink, disc(p, star, uCell * 0.2 * twinkle) * uReveal);
   }
 
-  gl_FragColor = vec4(mix(uBg, mix(uDot, uDotOuter, smoothstep(0.3, 1.0, r)), ink), 1.0);
+  // Verso il bordo i puntini prendono il colore dei bordi: dietro il fronte quello nuovo
+  vec3 edge = mix(uEdgeTo, uEdgeFrom, smoothstep(uEdgeFront - 0.15, uEdgeFront, r));
+  vec3 color = mix(uDot, edge, smoothstep(0.3, 1.0, r));
+  color = mix(color, uPulseColors[0], tint.x);
+  color = mix(color, uPulseColors[1], tint.y);
+  gl_FragColor = vec4(mix(uBg, color, ink), 1.0);
 }
 `;
 
@@ -194,7 +213,19 @@ uniform float uRoll;    // angolo del disco sullo schermo
 uniform float uTime;
 uniform float uReveal;
 uniform float uGlow;    // luce del nucleo: con la cartella aperta le stelle vicine si accendono
+uniform float uPulses[${PULSES}]; // secondi da quando sono partite le onde di luce (negativo: nessuna)
 varying float vLight;
+varying vec2 vPulse;    // la luce delle due onde su questa stella
+
+// Onda di luce partita t secondi fa, su una stella a distanza r dal nucleo: il fronte corre dal
+// nucleo verso il bordo e la stella si accende e si spegne morbida mentre le passa sopra. Così
+// l'onda passa per il rigonfiamento e corre lungo i bracci, solo dove ci sono le stelle, e si
+// affievolisce verso il bordo
+float wave(float t, float r) {
+  if (t < 0.0) return 0.0;
+  float d = r - t * ${PULSE_SPEED.toFixed(2)};
+  return exp(-d * d / 0.02) * (1.0 - smoothstep(0.45, ${PULSE_LIFE.toFixed(2)}, t));
+}
 
 void main() {
   float a = aStar.y + uSpin;
@@ -216,17 +247,24 @@ void main() {
   float twinkle = 0.8 + 0.2 * sin(uTime * (0.8 + seed * 1.6) + seed * 40.0);
   vLight = mix(0.3, 1.0, bright) * twinkle * smoothstep(aStar.x - 0.12, aStar.x + 0.04, uReveal * 1.15);
   vLight *= 1.0 + uGlow * 0.8 * (1.0 - smoothstep(0.05, 0.45, aStar.x));
+  // Le onde di luce accendono appena una stella su tre (e le poche grandi), del loro colore
+  // (lo mette la passata SKY): poca luce in più, così cambia il colore più che i puntini
+  float pick = max(bright, step(0.66, fract(seed * 61.7)));
+  vPulse = vec2(wave(uPulses[0], aStar.x), wave(uPulses[1], aStar.x)) * 0.4 * pick;
+  vLight += vPulse.x + vPulse.y;
 }
 `;
 
-// Ogni stella lascia una macchia morbida di luce, che si somma a quella delle altre
+// Ogni stella lascia una macchia morbida di luce, che si somma a quella delle altre: nel rosso
+// tutta la luce, nel verde e nel blu quella delle due onde
 export const GALAXY_FRAG = `
 precision mediump float;
 varying float vLight;
+varying vec2 vPulse;
 
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   float a = d > 1.0 ? 0.0 : exp(-d * d * 2.5);
-  gl_FragColor = vec4(vec3(vLight * a), 1.0);
+  gl_FragColor = vec4(vLight * a, vPulse * a, 1.0);
 }
 `;
