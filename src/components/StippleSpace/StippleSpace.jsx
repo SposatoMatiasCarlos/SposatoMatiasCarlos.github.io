@@ -13,6 +13,7 @@ import './StippleSpace.css';
 
 const FPS = 40; // movimenti lenti: bastano 30 fotogrammi al secondo, e si risparmia batteria
 const REVEAL = 2.4; // secondi in cui la galassia si accende
+const WAIT = 1500; // ms che la galassia aspetta al massimo la cartella (ready) prima di accendersi
 const SPLAT = 3; // celle coperte dalla luce diffusa di una stella
 
 // Stelle a quattro punte negli angoli: posizione in frazione dello schermo e lunghezza dei raggi in px.
@@ -101,7 +102,9 @@ function createProgram(gl, vert, frag) {
 // fa partire dal nucleo un'onda che accende le stelle di quel colore
 // edge: ref con l'ultimo colore chiesto per i bordi della galassia, { color } (null: dotOuter):
 // ogni oggetto nuovo lo fa arrivare dal nucleo insieme all'onda
-function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, className = '' }) {
+// ready: ref che diventa true quando la cartella 3D è pronta: la galassia comincia ad accendersi
+// allora (o dopo WAIT), a caricamento finito, così l'accensione non va a scatti
+function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready, className = '' }) {
   const rootRef = useRef();
 
   useEffect(() => {
@@ -170,6 +173,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     let raf = 0;
     let start = 0;
     let last = 0;
+    let mounted = 0; // quando ha cominciato ad aspettare la cartella
 
     const draw = (t, dt) => {
       if (!size) return;
@@ -317,7 +321,12 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
 
     const loop = now => {
       raf = requestAnimationFrame(loop);
-      if (!start) start = last = now;
+      if (!start) {
+        // Il cielo resta nero finché la cartella non è pronta (al massimo WAIT ms)
+        if (!mounted) mounted = now;
+        if (ready && !ready.current && now - mounted < WAIT) return;
+        start = last = now;
+      }
       // Mentre passa un'onda di luce (o il colore nuovo dei bordi) si disegna a 60 fotogrammi al
       // secondo, come la cartella: a 30 un fronte così veloce andrebbe a scatti
       const busy = waves.some(Boolean) || (now - start) / 1000 - edgeAt < 2 / PULSE_SPEED;
@@ -346,7 +355,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge]);
+  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready]);
 
   return <div ref={rootRef} className={`stipple-space ${className}`} aria-hidden="true" />;
 }

@@ -5,9 +5,15 @@ import StippleSpace from '../../components/StippleSpace/StippleSpace.jsx';
 import { background } from '../../data/background.js';
 import { about, profile } from '../../data/profile.js';
 import { categories, projects } from '../../data/projects.js';
+import { FOLDER_FONT } from '../../three/folder/font.js';
 import './Home.css';
 
-// La cartella 3D viene caricata a parte: finché three.js non è pronto si vede la lista
+// Il font delle scritte della cartella comincia a scaricarsi subito, mentre arriva three.js:
+// quando la cartella lo chiede è già nella cache del browser
+fetch(FOLDER_FONT).catch(() => {});
+
+// La cartella 3D viene caricata a parte. Intanto c'è la lista dei progetti, nascosta come quella
+// per tastiera e screen reader: a vista la cartella compare in dissolvenza quando è pronta
 const HomeScene = lazy(() => import('./HomeScene.jsx'));
 
 function ProjectList({ onSelect, className = '' }) {
@@ -43,7 +49,7 @@ function Home({ setPage }) {
   const onLabelZone = useCallback((index, zone) => {
     zones.current[index] = zone;
   }, []);
-  // Onda di luce: quando si apre una cartella lo sfondo fa partire dal nucleo un anello del suo colore
+  // Onda di luce: quando si apre una cartella lo sfondo fa partire dal nucleo un'onda del suo colore
   const pulse = useRef(null);
   const onPulse = useCallback(color => {
     pulse.current = { color };
@@ -53,15 +59,25 @@ function Home({ setPage }) {
   const onEdge = useCallback(color => {
     edge.current = { color };
   }, []);
+  // Cartella pronta: la scena compare in dissolvenza e lo sfondo comincia ad accendere la
+  // galassia, insieme e dopo il grosso del caricamento, così l'ingresso non va a scatti
+  const [sceneReady, setSceneReady] = useState(false);
+  const ready = useRef(false);
+  const onReady = useCallback(() => {
+    ready.current = true;
+    setSceneReady(true);
+  }, []);
 
   return (
     <main className="home">
       {/* Sfondo a puntini: per cambiarlo vedi src/data/background.js */}
-      <StippleSpace {...background} glow={glow} labelWidth={labelWidth} zones={zones} pulse={pulse} edge={edge} />
-      <Suspense fallback={<ProjectList onSelect={setProject} />}>
+      <StippleSpace {...background} glow={glow} labelWidth={labelWidth} zones={zones} pulse={pulse} edge={edge} ready={ready} />
+      <Suspense fallback={<ProjectList onSelect={setProject} className="home__list--a11y" />}>
         <HomeScene
           projects={projects}
           categories={categories}
+          ready={sceneReady}
+          onReady={onReady}
           onSelect={setProject}
           onOpenChange={onOpenChange}
           onLabelChange={onLabelChange}
