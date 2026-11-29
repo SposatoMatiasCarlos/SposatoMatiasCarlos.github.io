@@ -14,10 +14,11 @@ const FPS = 30; // movimenti lenti: bastano 30 fotogrammi al secondo, e si rispa
 const REVEAL = 2.4; // secondi in cui la galassia si accende
 const SPLAT = 3; // celle coperte dalla luce diffusa di una stella
 
-// Stelle a quattro punte negli angoli: posizione in frazione dello schermo e lunghezza dei raggi in px
+// Stelle a quattro punte negli angoli: posizione in frazione dello schermo e lunghezza dei raggi in px.
+// Quelle in alto stanno più giù della fascia con nome e contatti (vedi components/Profile)
 const SPARKLE_SPOTS = {
-  landscape: [[0.1, 0.13, 24], [0.88, 0.1, 18], [0.93, 0.84, 14], [0.07, 0.86, 16]],
-  portrait: [[0.12, 0.08, 18], [0.88, 0.14, 14], [0.86, 0.93, 14], [0.1, 0.91, 12]],
+  landscape: [[0.1, 0.2, 24], [0.88, 0.18, 18], [0.93, 0.84, 14], [0.07, 0.86, 16]],
+  portrait: [[0.12, 0.15, 18], [0.88, 0.14, 14], [0.86, 0.93, 14], [0.1, 0.91, 12]],
 };
 
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);

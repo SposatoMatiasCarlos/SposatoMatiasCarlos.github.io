@@ -174,7 +174,7 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
 }
 
 // onOpenChange(open): avvisa quando si apre o si chiude (lo sfondo ci accende la sua luce)
-function FolderFloat3D({ items, label = 'progetti', onSelect, onOpenChange }) {
+function FolderFloat3D({ items, label = 'projects', onSelect, onOpenChange }) {
   const viewport = useThree(s => s.viewport);
   const [hovering, setHovering] = useState(false);
   const state = useRef({ open: false, changedAt: 0 });

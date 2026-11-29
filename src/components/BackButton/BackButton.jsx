@@ -4,7 +4,7 @@ import './BackButton.css';
 // (fcpp leases ha il titolo in alto a sinistra, bkch un pannello in basso a destra)
 function BackButton({ onClick }) {
   return (
-    <button type="button" className="back-button" onClick={onClick} aria-label="Torna alla home">
+    <button type="button" className="back-button" onClick={onClick} aria-label="Back to home">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
         <path
           d="M19 12H5M11 6l-6 6 6 6"

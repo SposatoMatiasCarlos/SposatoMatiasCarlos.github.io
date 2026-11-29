@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import Profile from '../../components/Profile/Profile.jsx';
 import ProjectDialog from '../../components/ProjectDialog/ProjectDialog.jsx';
 import StippleSpace from '../../components/StippleSpace/StippleSpace.jsx';
 import { background } from '../../data/background.js';
+import { about, profile } from '../../data/profile.js';
 import { projects } from '../../data/projects.js';
 import './Home.css';
 
@@ -23,7 +25,7 @@ function ProjectList({ onSelect, className = '' }) {
 }
 
 function Home({ setPage }) {
-  // Progetto di cui è aperta la scheda
+  // Scheda aperta: un progetto o "About me" (about)
   const [project, setProject] = useState(null);
   // Luce della cartella: la scrive la cartella 3D quando si apre, la legge lo sfondo a ogni fotogramma
   const glow = useRef(0);
@@ -40,6 +42,8 @@ function Home({ setPage }) {
         {/* Per tastiera e screen reader: nascosta finché non riceve il focus */}
         <ProjectList onSelect={setProject} className="home__list--a11y" />
       </Suspense>
+      {/* Nome e contatti in alto: testi e link in src/data/profile.js */}
+      <Profile profile={profile} onOpen={() => setProject(about)} />
       <ProjectDialog project={project} onClose={() => setProject(null)} onOpenPage={setPage} />
     </main>
   );

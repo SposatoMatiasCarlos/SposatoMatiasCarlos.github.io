@@ -5,7 +5,7 @@
 
 // Dove sta la cartella 3D sullo schermo, con gli stessi numeri di HomeScene e FolderFloat3D:
 // camera a 6.5 unità con fov 40, cartella larga 0.7 unità e rimpicciolita sugli schermi stretti,
-// il corpo un po' sopra il centro e la scritta "progetti" sotto. Se cambiano là, vanno cambiati
+// il corpo un po' sopra il centro e la scritta "projects" sotto. Se cambiano là, vanno cambiati
 // anche qui. label: centro e semiassi della zona della scritta, che lo sfondo lascia sgombra.
 // Il centro è quello delle lettere come appaiono sullo schermo (misurato), 0.39 sotto il centro:
 // così la scritta sta in mezzo al vuoto e non sul suo bordo basso.

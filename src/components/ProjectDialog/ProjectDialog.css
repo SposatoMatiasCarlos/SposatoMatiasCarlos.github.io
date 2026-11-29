@@ -90,6 +90,12 @@
   margin-top: 24px;
 }
 
+.project-dialog__link-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .project-dialog__link {
   display: inline-flex;
   align-items: center;
