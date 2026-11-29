@@ -104,7 +104,9 @@ function createProgram(gl, vert, frag) {
 // ogni oggetto nuovo lo fa arrivare dal nucleo insieme all'onda
 // ready: ref che diventa true quando la cartella 3D è pronta: la galassia comincia ad accendersi
 // allora (o dopo WAIT), a caricamento finito, così l'accensione non va a scatti
-function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready, className = '' }) {
+// pause: ref true mentre il cielo è coperto (da una scheda aperta): si ferma, e ripartendo il
+// tempo riprende da dove era
+function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready, pause, className = '' }) {
   const rootRef = useRef();
 
   useEffect(() => {
@@ -174,6 +176,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
     let start = 0;
     let last = 0;
     let mounted = 0; // quando ha cominciato ad aspettare la cartella
+    let pausedAt = 0; // quando si è fermato (vedi pause)
 
     const draw = (t, dt) => {
       if (!size) return;
@@ -321,6 +324,21 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
 
     const loop = now => {
       raf = requestAnimationFrame(loop);
+      // Coperto da una scheda: niente disegno (né l'accensione, se non è ancora partita). Alla
+      // ripresa tutti i tempi slittano della pausa, così niente salta in avanti
+      if (pause?.current) {
+        if (!pausedAt) pausedAt = now;
+        return;
+      }
+      if (pausedAt) {
+        const gap = now - pausedAt;
+        pausedAt = 0;
+        if (start) {
+          start += gap;
+          last += gap;
+        }
+        if (mounted) mounted += gap;
+      }
       if (!start) {
         // Il cielo resta nero finché la cartella non è pronta (al massimo WAIT ms)
         if (!mounted) mounted = now;
@@ -355,7 +373,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidt
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready]);
+  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, pulse, edge, ready, pause]);
 
   return <div ref={rootRef} className={`stipple-space ${className}`} aria-hidden="true" />;
 }
