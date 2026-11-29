@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createSkyEvents, FLARES } from './events.js';
-import { GALAXY_FRAG, GALAXY_VERT, SKY_FRAG, SKY_VERT, SPARKLES } from './shader.js';
+import { GALAXY_FRAG, GALAXY_VERT, LABELS, SKY_FRAG, SKY_VERT, SPARKLES } from './shader.js';
 import './StippleSpace.css';
 
 // Sfondo della Home: una galassia a spirale di puntini che gira piano attorno alla cartella dei
@@ -92,7 +92,11 @@ function createProgram(gl, vert, frag) {
 // folder(width, height): { x, y, size, label } centro e larghezza della cartella 3D in px,
 // e { x, y, rx, ry } zona della sua scritta
 // glow: ref con la luce della cartella (0 chiusa, 1 aperta)
-function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className = '' }) {
+// labelWidth: ref con la larghezza della scritta rispetto a quella di partenza (1), che allarga
+// la sua zona sgombra
+// zones: ref con le zone sgombre di altre scritte, [x, y, semiasse x, semiasse y] in px CSS
+// (o null), che la cartella 3D aggiorna a ogni fotogramma
+function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones, className = '' }) {
   const rootRef = useRef();
 
   useEffect(() => {
@@ -140,8 +144,12 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
     gl.blendFunc(gl.ONE, gl.ONE); // le stelle si sommano: dove sono fitte c'è più luce
 
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let size = null; // { width, height, dpr, spot, count, cols, rows }
+    let size = null; // { width, height, dpr, spot, count, cols, rows, label }
     let light = 0;
+    let wide = 1; // larghezza della zona sgombra della scritta, che insegue labelWidth
+    const labels = new Float32Array(LABELS * 4);
+    const zoneKey = () => JSON.stringify(zones?.current ?? null);
+    let drawnZones = ''; // le zone dell'ultimo disegno, per il cielo fermo (vedi still)
     let spin = 0;
     const events = createSkyEvents();
     const flares = new Float32Array(FLARES * 4);
@@ -151,7 +159,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
 
     const draw = (t, dt) => {
       if (!size) return;
-      const { width, dpr, spot, count, cols, rows } = size;
+      const { width, dpr, spot, count, cols, rows, label } = size;
       // La luce del nucleo sale e scende morbida; aperta la cartella, la galassia gira più svelta
       const target = glow?.current ?? 0;
       light += reduce ? target - light : (target - light) * Math.min(1, dt * 3);
@@ -195,6 +203,17 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       gl.uniform1f(sky.u('uReveal'), reveal);
       gl.uniform1f(sky.u('uGlow'), light);
       gl.uniform3f(sky.u('uDisk'), Math.cos(tilt), roll, radius);
+      // Zone sgombre delle scritte: quella sotto la cartella si allarga e si stringe con la
+      // scritta, morbida; le altre (i nomi delle categorie) arrivano già pronte da zones
+      const labelTarget = labelWidth?.current ?? 1;
+      wide += reduce ? labelTarget - wide : (labelTarget - wide) * Math.min(1, dt * 6);
+      labels.fill(0);
+      labels.set([label.x * dpr, label.y * dpr, label.rx * wide * dpr, label.ry * dpr]);
+      (zones?.current ?? []).slice(0, LABELS - 1).forEach((zone, i) => {
+        if (zone) labels.set(zone.map(v => v * dpr), (i + 1) * 4);
+      });
+      gl.uniform4fv(sky.u('uLabels'), labels);
+      if (reduce) drawnZones = zoneKey();
 
       // Stella cadente, cometa, satellite e stelle che si accendono (px CSS → px reali)
       const now = events.update(t, reduce);
@@ -224,7 +243,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       const rows = Math.ceil(canvas.height / step);
       // Meno stelle sugli schermi piccoli, così la densità resta simile
       const count = Math.round(galaxy.stars * Math.min(1, Math.max(0.45, (width * height) / (1440 * 900))));
-      size = { width, height, dpr, spot: vertical ? galaxy.portrait : galaxy.landscape, count, cols, rows };
+      size = { width, height, dpr, spot: vertical ? galaxy.portrait : galaxy.landscape, count, cols, rows, label: box.label };
 
       gl.bindTexture(gl.TEXTURE_2D, grid);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -237,7 +256,6 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       gl.uniform1f(sky.u('uCell'), step);
       gl.uniform2f(sky.u('uGrid'), cols, rows);
       gl.uniform2f(sky.u('uCenter'), box.x * dpr, box.y * dpr);
-      gl.uniform4f(sky.u('uLabel'), box.label.x * dpr, box.label.y * dpr, box.label.rx * dpr, box.label.ry * dpr);
       // Stelle a quattro punte, centrate su una cella così i raggi sono righe di puntini
       const sparkles = new Float32Array(SPARKLES * 4);
       SPARKLE_SPOTS[vertical ? 'portrait' : 'landscape'].forEach(([x, y, length], i) => {
@@ -262,9 +280,18 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       last = now;
     };
 
+    // Con meno movimento il cielo sta fermo e si ridisegna solo quando cambia la cartella
+    // (la sua luce o le zone delle scritte)
+    const still = () => {
+      raf = requestAnimationFrame(still);
+      if ((glow?.current ?? 0) !== light || (labelWidth?.current ?? 1) !== wide || zoneKey() !== drawnZones) {
+        draw(REVEAL, 0);
+      }
+    };
+
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
-    if (!reduce) raf = requestAnimationFrame(loop);
+    raf = requestAnimationFrame(reduce ? still : loop);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -272,7 +299,7 @@ function StippleSpace({ bg, dot, dotOuter, cell, galaxy, folder, glow, className
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, [bg, dot, dotOuter, cell, galaxy, folder, glow]);
+  }, [bg, dot, dotOuter, cell, galaxy, folder, glow, labelWidth, zones]);
 
   return <div ref={rootRef} className={`stipple-space ${className}`} aria-hidden="true" />;
 }

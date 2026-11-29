@@ -13,6 +13,8 @@
 import { FLARES } from './events.js';
 
 export const SPARKLES = 4;
+// Zone sgombre per le scritte: quella sotto la cartella e quelle delle cartelle delle categorie
+export const LABELS = 6;
 
 export const SKY_VERT = `
 attribute vec2 aPos;
@@ -36,7 +38,7 @@ uniform vec3 uDotOuter;   // puntini ai bordi della galassia, appena più freddi
 uniform sampler2D uGalaxy; // luce della galassia per cella (passata GALAXY)
 uniform vec2 uGrid;       // colonne e righe della griglia
 uniform vec2 uCenter;     // nucleo della galassia (il centro della cartella)
-uniform vec4 uLabel;      // centro e semiassi della scritta sotto la cartella: lì la galassia si dirada
+uniform vec4 uLabels[${LABELS}]; // centro e semiassi delle scritte: lì la galassia si dirada (semiasse 0 = nessuna)
 uniform vec3 uDisk;       // coseno dell'inclinazione, angolo sullo schermo, raggio della galassia
 uniform float uGlow;      // luce del nucleo: cresce quando la cartella si apre
 uniform vec4 uSparkles[${SPARKLES}]; // x, y, lunghezza dei raggi, fase
@@ -101,8 +103,11 @@ void main() {
   tone = max(tone, 1.0 - exp(-galaxy * 2.6));
   // Cometa
   tone = max(tone, comet(center));
-  // Dietro la scritta "projects" pochi puntini, così si legge
-  tone *= smoothstep(0.75, 1.35, length((center - uLabel.xy) / uLabel.zw));
+  // Dietro le scritte ("projects" e i nomi delle categorie) pochi puntini, così si leggono
+  for (int i = 0; i < ${LABELS}; i++) {
+    vec4 label = uLabels[i];
+    if (label.z > 0.0) tone *= smoothstep(0.75, 1.35, length((center - label.xy) / label.zw));
+  }
 
   float ink = 0.0;
   if (tone > ign(cell)) {
