@@ -105,11 +105,12 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
     const g = group.current;
     const { open, changedAt } = state.current;
     const elapsed = clock.elapsedTime - changedAt;
-    // Apertura in ordine, chiusura in ordine inverso e più rapida
+    // Apertura in ordine, chiusura in ordine inverso e più rapida. Finché non è il suo turno la
+    // nota continua a fare quello che faceva (resta chiusa se era chiusa, aperta se era aperta)
     const delay = open ? index * STAGGER : (count - 1 - index) * STAGGER * 0.5;
-    const started = elapsed > delay;
-    const goal = open === started ? 1 : 0;
     const s = spring.current;
+    if (elapsed > delay) s.goal = open ? 1 : 0;
+    const goal = s.goal ?? 0;
     if (reduce) {
       s.x = goal;
       s.v = 0;
@@ -177,6 +178,7 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, onOpenChange }) {
   const viewport = useThree(s => s.viewport);
   const [hovering, setHovering] = useState(false);
   const state = useRef({ open: false, changedAt: 0 });
+  const lastClick = useRef(null);
   const root = useRef();
   const front = useRef();
   const paper = useRef();
@@ -230,6 +232,10 @@ function FolderFloat3D({ items, label = 'progetti', onSelect, onOpenChange }) {
         <group ref={root} onPointerMissed={() => setOpen(false)}>
           <group
             onClick={e => {
+              // R3F chiama il gestore una volta per ogni pezzo della cartella sotto il puntatore
+              // (fronte, foglio, retro): conta solo la prima, se no due pezzi la riaprono e richiudono
+              if (lastClick.current === e.nativeEvent) return;
+              lastClick.current = e.nativeEvent;
               // Il clic su una nota che sta davanti alla cartella è della nota
               if (e.intersections[0]?.object.userData.note) return;
               setOpen(!state.current.open);
