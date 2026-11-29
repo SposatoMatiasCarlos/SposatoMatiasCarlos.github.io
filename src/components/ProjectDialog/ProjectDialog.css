@@ -16,12 +16,19 @@
   backdrop-filter: blur(6px);
 }
 
+/* Entrata: la scheda sale appena, lo sfondo dietro si scurisce e si sfoca, il testo compare.
+   Niente opacità sulla scheda né sul <dialog>: in Chrome, finché un elemento col vetro (o un suo
+   contenitore) sta svanendo, il vetro non sfoca, e la sfocatura arrivava di colpo poco dopo */
 .project-dialog[open] {
   animation: project-dialog-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .project-dialog[open]::backdrop {
-  animation: project-dialog-fade 200ms ease;
+  animation: project-dialog-backdrop 220ms ease;
+}
+
+.project-dialog[open] .project-dialog__card > * {
+  animation: project-dialog-content 260ms ease;
 }
 
 .project-dialog__card {
@@ -169,12 +176,17 @@
 
 @keyframes project-dialog-in {
   from {
-    opacity: 0;
     transform: translateY(8px) scale(0.97);
   }
 }
 
-@keyframes project-dialog-fade {
+@keyframes project-dialog-backdrop {
+  from {
+    background: rgba(0, 0, 0, 0);
+  }
+}
+
+@keyframes project-dialog-content {
   from {
     opacity: 0;
   }
@@ -182,7 +194,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .project-dialog[open],
-  .project-dialog[open]::backdrop {
+  .project-dialog[open]::backdrop,
+  .project-dialog[open] .project-dialog__card > * {
     animation: none;
   }
 }
