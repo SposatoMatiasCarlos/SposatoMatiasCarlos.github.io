@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Text, useCursor } from '@react-three/drei';
-import { MathUtils } from 'three';
+import { MathUtils, Mesh } from 'three';
 import { folderBack, pill, roundedRect } from './shapes.js';
 
 // Versione 3D di "Folder Float" (reactbits.dev/micro/folder-float):
@@ -19,7 +19,6 @@ const FONT = 0.13;
 const GAP = 0.1;
 const ROW = 0.44;
 const LIFT = 0.16;
-const TILT = MathUtils.degToRad(8);
 const BACK_ANGLE = MathUtils.degToRad(-8);
 const REST_ANGLE = MathUtils.degToRad(16);
 const OPEN_ANGLE = MathUtils.degToRad(34);
@@ -27,7 +26,7 @@ const LABEL_Y = -0.12;
 const LABEL_SIZE = 0.11;
 const CENTER_Y = (H + TAB + LABEL_Y - LABEL_SIZE) / 2; // centro verticale di cartella + etichetta
 const STAGGER = 0.045;
-const CLOSE_DELAY = 150; // ms prima di chiudere quando il mouse esce
+const CLOSE_DELAY = 300; // ms prima di chiudere quando il mouse esce
 
 // Azzurro delle cartelle di macOS (materiali senza tone mapping, che lo spegnerebbe)
 const COLORS = {
@@ -41,45 +40,44 @@ const COLORS = {
   label: '#f5f5f5',
 };
 
-// Pseudo-casuale ma stabile, come nell'originale
-const jitter = i => {
-  const x = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
-  return x - Math.floor(x);
-};
+// Per le note ancora dentro la cartella: invisibili, non devono nemmeno intercettare il mouse
+const noRaycast = () => null;
 
 // Larghezza stimata della pillola in base al testo
 const pillWidth = title => 0.32 + title.length * FONT * 0.56;
 
-// Dispone le note su righe centrate sopra la cartella (dal basso verso l'alto)
-function layout(items, spread) {
-  const rows = [];
-  let row = [];
-  let width = 0;
-  items.forEach((item, i) => {
-    const w = pillWidth(item.title);
-    if (row.length && width + GAP + w > spread * 2) {
-      rows.push({ items: row, width });
-      row = [];
-      width = 0;
-    }
-    row.push({ i, w });
-    width += (row.length > 1 ? GAP : 0) + w;
-  });
-  if (row.length) rows.push({ items: row, width });
+// Divide le note nel minor numero di righe che stanno nello spazio (max), con larghezze
+// il più possibile uguali: va a capo quando la riga è più vicina alla media senza la nota dopo
+function splitRows(widths, max) {
+  const total = widths.reduce((sum, w) => sum + w + GAP, -GAP);
+  for (let count = Math.max(1, Math.ceil(total / max)); ; count++) {
+    const target = total / count;
+    const rows = [[]];
+    let width = 0;
+    widths.forEach((w, i) => {
+      const next = width + (width ? GAP : 0) + w;
+      if (width && (next > max || next - target > target - width)) {
+        rows.push([]);
+        width = 0;
+      }
+      rows[rows.length - 1].push(i);
+      width += (width ? GAP : 0) + w;
+    });
+    if (rows.length <= count) return rows;
+  }
+}
 
+// Dispone le note su righe ordinate sopra la cartella (dal basso verso l'alto): righe
+// bilanciate e centrate, note dritte e alla stessa distanza
+function layout(items, spread) {
+  const widths = items.map(item => pillWidth(item.title));
+  const rows = splitRows(widths, spread * 2);
   const pos = [];
-  rows.forEach((r, ri) => {
-    let x = -r.width / 2;
-    const shift = (ri % 2 ? 1 : -1) * Math.min(0.16, spread * 0.1);
-    r.items.forEach(({ i, w }) => {
-      const j = jitter(i);
-      pos[i] = {
-        w,
-        x: x + w / 2 + shift + (j - 0.5) * 0.06,
-        y: H + TAB + LIFT + PILL_H / 2 + ri * ROW + j * 0.06,
-        r: TILT * (j * 2 - 1),
-      };
-      x += w + GAP;
+  rows.forEach((row, ri) => {
+    let x = -row.reduce((sum, i) => sum + widths[i] + GAP, -GAP) / 2;
+    row.forEach(i => {
+      pos[i] = { w: widths[i], x: x + widths[i] / 2, y: H + TAB + LIFT + PILL_H / 2 + ri * ROW };
+      x += widths[i] + GAP;
     });
   });
   return { pos, rows: rows.length };
@@ -97,6 +95,7 @@ function stepSpring(s, target, delta, damping) {
 
 function Note({ item, index, count, target, state, reduce, onSelect, setHovering }) {
   const group = useRef();
+  const mesh = useRef();
   const spring = useRef({ x: 0, v: 0 });
   const [hovered, setHovered] = useState(false);
   const geometry = useMemo(() => pill(target.w, PILL_H), [target.w]);
@@ -115,22 +114,22 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
       s.x = goal;
       s.v = 0;
     } else {
-      stepSpring(s, goal, delta, open ? 12 : 27);
+      stepSpring(s, goal, delta, open ? 19 : 27);
     }
     const p = s.x;
 
-    // Nascosta quando è dentro la cartella
+    // Nascosta quando è dentro la cartella, e fino a metà strada non risponde al mouse
     g.visible = p > 0.01 || goal > 0;
+    mesh.current.raycast = p > 0.5 ? Mesh.prototype.raycast : noRaycast;
 
-    // Parte da dentro la cartella (dietro il fronte) e sale nella posizione finale
-    const drift = reduce ? 0 : Math.sin(clock.elapsedTime * 2 + index * 1.7) * 0.03 * p;
+    // Parte da dentro la cartella (dietro il fronte) e sale nella posizione finale;
+    // poi fluttuano tutte insieme, piano, così il gruppo resta ordinato
+    const drift = reduce ? 0 : Math.sin(clock.elapsedTime * 1.4) * 0.02 * p;
     g.position.set(
       MathUtils.lerp(target.x * 0.15, target.x, p),
       MathUtils.lerp(H * 0.45, target.y, p) + drift,
       MathUtils.lerp(0.06, 0.35, p),
     );
-    g.rotation.z = target.r * p;
-    g.rotation.y = reduce ? 0 : Math.sin(clock.elapsedTime * 0.9 + index) * 0.12 * p;
     const hoverScale = MathUtils.damp(g.userData.hover ?? 1, hovered ? 1.06 : 1, 12, delta);
     g.userData.hover = hoverScale;
     g.scale.setScalar(MathUtils.lerp(0.6, 1, Math.min(Math.max(p, 0), 1.2)) * hoverScale);
@@ -138,11 +137,15 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
 
   return (
     <group ref={group} visible={false}>
+      {/* Niente stopPropagation qui: in R3F fa uscire il mouse dalla cartella, che poi si chiude.
+          Se due note si sovrappongono risponde solo quella davanti, cioè quella della prima
+          intersezione (la pillola o la sua scritta, segnate entrambe con userData.note). */}
       <mesh
+        ref={mesh}
         geometry={geometry}
-        onPointerOver={e => {
-          e.stopPropagation();
-          setHovered(true);
+        userData={{ note: item.id }}
+        onPointerMove={e => {
+          setHovered(e.intersections[0]?.object.userData.note === item.id);
           setHovering(true);
         }}
         onPointerOut={() => {
@@ -150,14 +153,14 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
           setHovering(false);
         }}
         onClick={e => {
-          e.stopPropagation();
-          if (state.current.open) onSelect(item.page);
+          if (e.intersections[0]?.object.userData.note === item.id && state.current.open) onSelect(item);
         }}
       >
         <meshStandardMaterial color={hovered ? COLORS.itemHover : COLORS.item} roughness={0.45} />
       </mesh>
       <Text
         position={[0, 0, 0.03]}
+        userData={{ note: item.id }}
         fontSize={FONT}
         color={hovered ? COLORS.inkHover : COLORS.ink}
         anchorX="center"
@@ -169,7 +172,9 @@ function Note({ item, index, count, target, state, reduce, onSelect, setHovering
   );
 }
 
-function FolderFloat3D({ items, label = 'progetti', onSelect }) {
+// keepOpen: finché è vero la cartella non si chiude (es. mentre è aperta la scheda di un progetto)
+// onOpenChange(open): avvisa quando si apre o si chiude (lo sfondo ci accende la sua luce)
+function FolderFloat3D({ items, label = 'progetti', onSelect, keepOpen = false, onOpenChange }) {
   const viewport = useThree(s => s.viewport);
   const [open, setOpenState] = useState(false);
   const [hovering, setHovering] = useState(false);
@@ -185,7 +190,7 @@ function FolderFloat3D({ items, label = 'progetti', onSelect }) {
 
   // Su schermi stretti rimpicciolisce tutto (ma non troppo) e stringe le righe di note
   const scale = Math.min(1, viewport.width / 3.2);
-  const spread = Math.min(1.9, (viewport.width / scale) / 2 - 0.3);
+  const spread = Math.min(2.2, (viewport.width / scale) / 2 - 0.3);
   const { pos, rows } = useMemo(() => layout(items, spread), [items, spread]);
 
   const backGeo = useMemo(() => folderBack(W, H, R, TAB), []);
@@ -199,11 +204,18 @@ function FolderFloat3D({ items, label = 'progetti', onSelect }) {
     [backGeo, frontGeo],
   );
 
+  const keep = useRef(keepOpen);
+  useEffect(() => {
+    keep.current = keepOpen;
+  }, [keepOpen]);
+
   const setOpen = next => {
     clearTimeout(closeTimer.current);
+    if (!next && keep.current) return;
     if (state.current.open === next) return;
     state.current = { open: next, changedAt: clock.elapsedTime };
     setOpenState(next);
+    onOpenChange?.(next);
   };
   const scheduleClose = () => {
     clearTimeout(closeTimer.current);
@@ -256,7 +268,8 @@ function FolderFloat3D({ items, label = 'progetti', onSelect }) {
 
           <group
             onClick={e => {
-              e.stopPropagation();
+              // Il clic su una nota che sta davanti alla cartella è della nota
+              if (e.intersections[0]?.object.userData.note) return;
               setOpen(!state.current.open);
             }}
             onPointerOver={() => setHovering(true)}
@@ -284,7 +297,7 @@ function FolderFloat3D({ items, label = 'progetti', onSelect }) {
 
           {items.map((item, i) => (
             <Note
-              key={item.page}
+              key={item.id}
               item={item}
               index={i}
               count={items.length}

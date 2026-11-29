@@ -1,23 +1,39 @@
-import hands from '../assets/background/hands.png';
+// Sfondo della Home, disegnato da <StippleSpace> (src/components/StippleSpace):
+// una galassia a spirale di puntini che gira attorno alla cartella dei progetti, su fondo nero.
+// Le sue stelle vengono disegnate sulla stessa griglia di puntini del resto del cielo.
+// Gli oggetti stanno qui, fuori dal componente, così non ricreano la scena a ogni render.
 
-// Elemento sullo sfondo della Home, disegnato a caratteri ASCII da <AsciiField>.
-//
-// Per cambiarlo basta sostituire l'immagine (o importarne un'altra qui sotto):
-// le parti chiare diventano caratteri (più chiaro = carattere più pesante),
-// il nero e il trasparente restano vuoti. Va bene qualsiasi PNG/JPG/SVG.
-// Le mani attuali vengono da un dipinto scontornato
-// (pelle chiara = carattere pesante, ombre = carattere leggero).
-// L'immagine occupa tutta la larghezza dello schermo, centrata; su schermi verticali
-// (telefono) ruota di 90° e le due metà arrivano dall'alto e dal basso.
-// L'animazione (decodifica, movimento verso il centro, mouse) resta la stessa.
+// Dove sta la cartella 3D sullo schermo, con gli stessi numeri di HomeScene e FolderFloat3D:
+// camera a 6.5 unità con fov 40, cartella larga 0.7 unità e rimpicciolita sugli schermi stretti,
+// il corpo un po' sopra il centro e la scritta "progetti" sotto. Se cambiano là, vanno cambiati
+// anche qui. label: centro e semiassi della zona della scritta, che lo sfondo lascia sgombra.
+const folder = (width, height) => {
+  const units = 2 * 6.5 * Math.tan((20 * Math.PI) / 180); // altezza visibile in unità three.js
+  const unit = (height / units) * Math.min(1, (units * width) / height / 3.2); // px per unità
+  return {
+    x: width / 2,
+    y: height / 2 - 0.115 * unit,
+    size: 0.7 * unit,
+    label: { x: width / 2, y: height / 2 + 0.35 * unit, rx: 0.34 * unit, ry: 0.09 * unit },
+  };
+};
+
 export const background = {
-  src: hands,
-  cols: 240, // caratteri per riga su schermi orizzontali (le righe si ricavano dall'immagine)
-  colsPortrait: 60, // caratteri per riga su schermi verticali
-  ramp: '.:-=+*#%@', // dal più leggero al più pesante
-  // Spazio libero al centro per la cartella, in frazione del lato corto dello schermo
-  gap: 0.2,
-  gapPortrait: 0.5,
-  color: '#f4f4f5',
-  accent: '#0a84ff',
+  bg: '#000000', // fondo
+  dot: '#f2f1ec', // puntini
+  dotOuter: '#c8d4f0', // puntini ai bordi della galassia, appena più freddi
+  cell: 2.8, // distanza tra i puntini in px
+  folder,
+  // Galassia: il nucleo è la cartella. stars: stelle su uno schermo grande (meno su quelli piccoli),
+  // twist: quanto si avvolgono i bracci (radianti dal centro al bordo), period: secondi per un giro.
+  // radius: raggio in frazione della larghezza dello schermo, tilt: inclinazione del disco
+  // (0 = visto di fronte, 90 = di taglio), roll: angolo sullo schermo; in gradi
+  galaxy: {
+    stars: 16000,
+    arms: 2,
+    twist: 5.5,
+    period: 480,
+    landscape: { radius: 0.4, tilt: 56, roll: -14 },
+    portrait: { radius: 0.8, tilt: 52, roll: -62 },
+  },
 };

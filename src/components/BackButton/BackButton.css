@@ -1,32 +1,55 @@
+/* Vetro scuro come la scheda dei progetti: si legge sia sopra pagine chiare che scure */
 .back-button {
   position: fixed;
-  top: 16px;
-  left: 16px;
+  left: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   z-index: 10;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px 8px 12px;
+  height: 42px;
+  padding: 0 18px 0 15px;
   font: inherit;
   font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   color: var(--text-h);
-  background: rgba(24, 24, 27, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
   border-radius: 999px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--glass-shadow);
   cursor: pointer;
-  transition: border-color 150ms ease;
+  transition:
+    background 200ms ease,
+    transform 200ms ease;
 }
 
 .back-button svg {
-  transition: transform 150ms ease;
+  transition: transform 200ms ease;
 }
 
 .back-button:hover {
-  border-color: var(--accent);
+  background: var(--glass-strong);
 }
 
 .back-button:hover svg {
-  transform: translateX(-3px);
+  transform: translateX(-2px);
+}
+
+.back-button:active {
+  transform: scale(0.97);
+}
+
+.back-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .back-button,
+  .back-button svg {
+    transition: none;
+  }
 }
