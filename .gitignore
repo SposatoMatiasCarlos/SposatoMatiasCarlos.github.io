@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Modelli 3D scaricati da scripts/flowers/build_flowers.py
+scripts/flowers/.cache

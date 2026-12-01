@@ -1,21 +1,13 @@
-// Categorie della cartella della Home: ognuna è una cartella più piccola, del suo colore
-// (blue, violet, green, amber o pink, vedi FolderFloat3D), da cui escono i suoi progetti
-export const categories = [
-  { id: 'software', label: 'software', color: 'violet' },
-  { id: 'systems', label: 'systems', color: 'green' },
-  { id: 'data', label: 'data analysis', color: 'amber' },
-];
-
-// Progetti mostrati nella cartella della Home: cliccandone uno si apre la sua scheda.
-// category: id della sua categoria (senza, nella cartella non si vede)
-// title: scritta sulla nota della cartella · name: titolo della scheda · kind: sottotitolo
+// Progetti mostrati nella Home: cliccandone uno si apre la sua scheda. Quelli con featured
+// girano attorno al fiore quando si apre la cartella (i più corposi), nell'ordine della lista.
+// title: scritta sulla nota · name: titolo della scheda · kind: sottotitolo
 // repo: link al codice su GitHub
 // page (facoltativo): chiave della pagina interna (vedi App.jsx) che mostra la GitHub Page
 // del progetto, con pageLabel come testo del pulsante
 export const projects = [
   {
     id: 'bkch',
-    category: 'software',
+    featured: true,
     title: 'bkch',
     name: 'bkch',
     kind: 'Decentralized crowdfunding',
@@ -28,7 +20,7 @@ export const projects = [
   },
   {
     id: 'fcpp-leases',
-    category: 'systems',
+    featured: true,
     title: 'fcpp leases',
     name: 'fcpp-leases',
     kind: 'Fault-tolerant task ownership',
@@ -41,7 +33,7 @@ export const projects = [
   },
   {
     id: 'educa-to',
-    category: 'software',
+    featured: true,
     title: 'educaTO',
     name: 'EducaTO',
     kind: 'Gamified learning platform',
@@ -52,7 +44,7 @@ export const projects = [
   },
   {
     id: 'mail',
-    category: 'software',
+    featured: true,
     title: 'mail service',
     name: 'Mail client & server',
     kind: 'Desktop apps on the MVC pattern',
@@ -63,7 +55,7 @@ export const projects = [
   },
   {
     id: 'catering',
-    category: 'software',
+    featured: false,
     title: 'catering',
     name: 'CatERing',
     kind: 'Software analysis & design',
@@ -74,7 +66,7 @@ export const projects = [
   },
   {
     id: 'ipc-office',
-    category: 'systems',
+    featured: true,
     title: 'ipc office',
     name: 'Post office simulation',
     kind: 'Concurrent processes in C',
@@ -85,7 +77,7 @@ export const projects = [
   },
   {
     id: 'anime',
-    category: 'data',
+    featured: false,
     title: 'anime analysis',
     name: 'Anime data analysis',
     kind: 'Exploratory data analysis',

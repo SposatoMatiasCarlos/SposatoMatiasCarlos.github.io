@@ -1,6 +1,15 @@
-/* Fascia in alto nella Home, sopra la galassia e la cartella 3D: vetro scuro come il back
-   button. La fascia lascia passare i clic (alla cartella), solo i suoi pezzi li prendono. */
+/* Fascia in alto nella Home, sopra il fiore e la cartella 3D. A sinistra la scheda del nome: un
+   pannello di vetro scuro dagli angoli appena smussati, con il nome, una riga su di me e una
+   freccia che dice che si apre. A destra i contatti, nello stesso pannello e della stessa
+   altezza, separati da un filo. Niente bordi:
+   il pannello si stacca dal cielo con il vetro e con un filo di luce sul lato alto. Sotto il
+   puntatore il vetro si schiarisce. La fascia lascia passare i clic (alla scena 3D), solo i suoi
+   pezzi li prendono. */
 .profile {
+  --profile-size: 54px;
+  --profile-pad: 6px;
+  --profile-radius: 11px;
+  --profile-inner: calc(var(--profile-radius) - var(--profile-pad)); /* angoli concentrici */
   position: absolute;
   top: calc(20px + env(safe-area-inset-top));
   left: 20px;
@@ -14,57 +23,127 @@
 }
 
 .profile__card,
-.profile__link {
+.profile__links {
   pointer-events: auto;
-  color: var(--text-h);
-  background: var(--glass);
+  height: var(--profile-size);
+  box-sizing: border-box;
+  background-color: rgba(18, 17, 24, 0.6);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  cursor: pointer;
-  transition:
-    background 200ms ease,
-    transform 200ms ease;
+  border: 0;
+  border-radius: var(--profile-radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 36px -14px rgba(0, 0, 0, 0.8),
+    0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
 .profile__card {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
-  padding: 10px 16px 11px;
+  padding: 0 14px 0 18px;
   font: inherit;
   text-align: left;
-  border-radius: 18px;
+  color: var(--text-h);
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    transform 200ms ease;
 }
 
+.profile__card:hover {
+  background-color: rgba(42, 37, 60, 0.72);
+}
+
+.profile__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* Sugli schermi più stretti nome e riga si accorciano coi puntini */
 .profile__name {
-  font-size: 0.98rem;
+  overflow: hidden;
+  font-size: 0.92rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .profile__tagline {
-  font-size: 0.82rem;
-  line-height: 1.35;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.74rem;
+  line-height: 1.3;
   color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.profile__tagline-short {
+  display: none;
+}
+
+/* La freccia: si apre la scheda "About me". Sotto il puntatore si fa chiara e scivola avanti */
+.profile__more {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  color: rgba(255, 255, 255, 0.35);
+  transition:
+    color 200ms ease,
+    transform 200ms ease;
+}
+
+.profile__card:hover .profile__more {
+  color: var(--text-h);
+  transform: translateX(2px);
 }
 
 .profile__links {
   display: flex;
   flex-shrink: 0;
-  gap: 8px;
+  align-items: center;
+  gap: 1px;
+  padding: 0 var(--profile-pad);
+}
+
+/* Un filo tra un contatto e l'altro (sparisce accanto a quello sotto il puntatore) */
+.profile__link + .profile__link::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  margin-top: -9px;
+  background-color: rgba(255, 255, 255, 0.09);
+  transition: background-color 200ms ease;
+}
+
+.profile__link:hover::before,
+.profile__link:hover + .profile__link::before {
+  background-color: transparent;
 }
 
 .profile__link {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
+  width: calc(var(--profile-size) - 2 * var(--profile-pad));
+  height: calc(var(--profile-size) - 2 * var(--profile-pad));
+  border-radius: var(--profile-inner);
+  color: var(--text);
+  transition:
+    color 200ms ease,
+    background-color 200ms ease,
+    transform 200ms ease;
 }
 
 .profile__link svg {
@@ -72,50 +151,55 @@
   height: 18px;
 }
 
-.profile__card:hover,
 .profile__link:hover {
-  background: var(--glass-strong);
+  color: #fff;
+  background-color: rgba(124, 77, 255, 0.28);
 }
 
 .profile__card:active,
 .profile__link:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
 .profile__card:focus-visible,
 .profile__link:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #b39dff;
   outline-offset: 3px;
 }
 
 @media (max-width: 480px) {
   .profile {
+    --profile-size: 48px;
+    --profile-pad: 5px;
+    --profile-radius: 10px;
     top: calc(14px + env(safe-area-inset-top));
     left: 14px;
     right: 14px;
-    gap: 10px;
+    gap: 8px;
   }
 
   .profile__card {
-    padding: 8px 13px 9px;
-    border-radius: 16px;
+    padding: 0 14px;
   }
 
   .profile__name {
-    font-size: 0.9rem;
+    font-size: 0.84rem;
   }
 
   .profile__tagline {
-    font-size: 0.76rem;
+    font-size: 0.7rem;
   }
 
-  .profile__links {
-    gap: 6px;
+  .profile__tagline-long {
+    display: none;
   }
 
-  .profile__link {
-    width: 38px;
-    height: 38px;
+  .profile__tagline-short {
+    display: inline;
+  }
+
+  .profile__more {
+    display: none;
   }
 
   .profile__link svg {
@@ -126,7 +210,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .profile__card,
-  .profile__link {
+  .profile__link,
+  .profile__more {
     transition: none;
+  }
+
+  .profile__card:hover .profile__more {
+    transform: none;
   }
 }

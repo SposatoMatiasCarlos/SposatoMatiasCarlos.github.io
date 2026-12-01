@@ -11,6 +11,8 @@ const email = 'matias.sposato2015@gmail.com';
 export const profile = {
   name: 'Matias Carlos Sposato',
   tagline: 'Computer Science and Finance Student',
+  taglineShort: 'CS & Finance Student', // sugli schermi stretti
+
   links: [
     { id: 'github', label: 'GitHub', title: 'GitHub', href: github },
     { id: 'linkedin', label: 'LinkedIn', title: 'LinkedIn', href: linkedin },
@@ -25,7 +27,7 @@ export const about = {
   name: 'Matias Carlos Sposato',
   kind: 'About me',
   description:
-    'I study Computer Science and Corporate Finance & Financial Markets. The projects in the folder go from smart contracts on Ethereum and aggregate computing in C++ to full-stack web apps, systems programming in C and data analysis in Python.',
+    'I study Computer Science and Corporate Finance & Financial Markets. The projects around the rose go from smart contracts on Ethereum and aggregate computing in C++ to full-stack web apps and systems programming in C.',
   tagsLabel: 'Skills',
   tags: ['Java', 'C', 'C++', 'Python', 'TypeScript', 'Solidity', 'React', 'Spring Boot', 'PostgreSQL', 'pandas'],
   links: [

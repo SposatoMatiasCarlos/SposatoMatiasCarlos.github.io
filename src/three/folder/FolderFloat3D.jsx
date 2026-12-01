@@ -1,19 +1,23 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Text, useCursor } from '@react-three/drei';
-import { AlwaysDepth, LessEqualDepth, MathUtils, Mesh, Vector3 } from 'three';
+import { Color, MathUtils, Matrix4, Mesh, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { orbitPoint } from '../flower/place.js';
 import { FOLDER_FONT } from './font.js';
+import { createGather, grainOf, grainShader } from './gather.js';
 import { folderBack, pill, roundedRect } from './shapes.js';
 
-// Versione 3D di "Folder Float" (reactbits.dev/micro/folder-float):
-// una cartella che si apre e si chiude con un clic (o un tap) e da cui
-// le note escono a molla, restando a fluttuare sopra di essa.
-// Con le categorie (categories) ne escono prima delle cartelle più piccole, una per categoria e
-// ognuna del suo colore: quella scelta si posa sulla cartella grande, che ne prende il colore, e
-// da lì escono le sue note, mentre la scritta sotto diventa il percorso (projects / systems).
-// Un clic in un punto vuoto o sulla cartella grande torna indietro di un livello.
+// La cartella dei progetti nel cuore del fiore (versione 3D di "Folder Float",
+// reactbits.dev/micro/folder-float): si apre e si chiude con un clic (o un tap), e aperta ne
+// escono i progetti, che vanno a girare in tondo attorno al fiore, in un'orbita con la sua
+// profondità (quelli in fondo sono più piccoli e un po' più scuri). Sotto il puntatore l'orbita
+// rallenta fino a fermarsi. Un progetto si può prendere e trascinare nello spazio: lasciato,
+// torna al suo posto con una piccola molla; un clic senza trascinare apre la sua scheda.
+// Un clic in un punto vuoto o sulla cartella la richiude.
+// Mentre il fiore si apre la cartella si compone da un vortice di punti che sale dal suo cuore
+// (vedi gather.js e place.gather).
 // Se nessuno la apre, dopo qualche secondo accenna ad aprirsi, una volta sola (vedi HINT).
-// Da usare dentro <Scene>.
+// Da usare dentro <Scene>, con FlowerWorld (place).
 
 // Misure in unità three.js: cartella piccola stile macOS, note a grandezza piena
 const W = 0.7;
@@ -22,33 +26,23 @@ const R = 0.05;
 const TAB = 0.07;
 const PILL_H = 0.3;
 const FONT = 0.13;
-const GAP = 0.1;
-const ROW = 0.44;
-const LIFT = 0.16;
 const BACK_ANGLE = MathUtils.degToRad(-8);
 const REST_ANGLE = MathUtils.degToRad(16);
 const OPEN_ANGLE = MathUtils.degToRad(34);
 const LABEL_Y = -0.12;
-const LABEL_SIZE = 0.11;
+const LABEL_SIZE = 0.13;
 const CENTER_Y = (H + TAB + LABEL_Y - LABEL_SIZE) / 2; // centro verticale di cartella + etichetta
-const STAGGER = 0.045;
+const STAGGER = 0.07;
+// Il vortice di punti da cui si compone: quanti punti (schermi larghi, stretti) e quanto è largo
+// il cuore del fiore da cui partono (nel mondo)
+const GATHER = { count: [2600, 1500], spread: 0.08 };
 
-// Cartelle delle categorie: grandezza rispetto alla cartella grande, distanza e grandezza della
-// scritta sotto, spazio tra l'una e l'altra e tra le righe, quanto si socchiudono sotto il puntatore
-const SUB = 0.6;
-const SUB_LABEL_GAP = 0.05;
-const SUB_FONT = 0.1;
-const SUB_SPACING = 0.16;
-const SUB_ROW = 0.68;
-const PEEK = MathUtils.degToRad(12);
-
-// Passaggi tra i livelli, in secondi. Scelta una categoria, la sua cartella parte appena dopo che
-// le altre hanno cominciato a rientrare e in MERGE secondi si posa sulla cartella grande; quando
-// è arrivata escono le note. Tornando indietro rientrano le note, poi riescono le cartelle
-const MERGE = 0.45;
-const MERGE_DELAY = 0.06;
-const NOTES_DELAY = MERGE_DELAY + MERGE;
-const FOLDERS_DELAY = 0.14;
+// L'orbita dei progetti: secondi per un giro, grandezza delle note sugli schermi larghi e su
+// quelli stretti (rispetto a quella di partenza), quanto della prospettiva si vede (1: tutta; con meno quelle
+// in fondo sono solo un po' più piccole), quanto sono più scure quelle in fondo, quanto si
+// ingrandiscono prese, e la molla con cui tornano al loro posto
+const ORBIT = { period: 56, size: [1.15, 0.85], perspective: 0.55, dim: 0.6, held: 1.12, spring: 110, damping: 9 };
+const DRAG_FROM = 5; // px: da qui una pressione su una nota diventa un trascinamento
 
 // Accenno ad aprirsi, perché si capisca che la cartella si apre (sul telefono non c'è il cursore
 // che cambia): se resta chiusa per `at` secondi, contati solo mentre si vede, sale di `lift`,
@@ -57,18 +51,12 @@ const FOLDERS_DELAY = 0.14;
 const HINT = { at: 4, up: 0.4, length: 1.6, lift: 0.06, angle: MathUtils.degToRad(10), paper: H * 0.08 };
 let hinted = false;
 
-// Colori delle cartelle (retro e fronte), delle loro note sotto il puntatore (pillola e scritta)
-// e dei bordi della galassia mentre la cartella è aperta (edge, pallido: da chiusa i bordi hanno
-// l'azzurro di partenza, dotOuter in src/data/background.js).
-// La cartella grande è blue, le categorie scelgono il loro in src/data/projects.js. I materiali
-// delle cartelle sono senza tone mapping, che spegnerebbe i colori
-const PALETTES = {
-  blue: { back: '#2b93e0', front: '#6ccbff', hover: '#0a84ff', ink: '#ffffff', edge: '#afd9f4' },
-  violet: { back: '#8b5cf6', front: '#b99aff', hover: '#7c4dff', ink: '#ffffff', edge: '#cbaff4' },
-  green: { back: '#1f9e5a', front: '#6ee7a0', hover: '#12924a', ink: '#ffffff', edge: '#aff4cc' },
-  amber: { back: '#f08c1a', front: '#ffb84d', hover: '#f59e0b', ink: '#111111', edge: '#f4d6af' },
-  pink: { back: '#e0488d', front: '#ff9fcb', hover: '#e5397f', ink: '#ffffff', edge: '#f4afd1' },
-};
+// Colori della cartella (retro e fronte, che è anche il colore che prendono i petali del fiore
+// mentre è aperta) e delle note sotto il puntatore (pillola e scritta). I materiali della
+// cartella sono senza tone mapping, che spegnerebbe i colori
+const PALETTE = { back: '#7c4dff', front: '#b39dff', hover: '#7c4dff', ink: '#ffffff' };
+// Come si vedono retro e fronte, illuminati: il colore dei punti che compongono la cartella
+const LIT = { back: '#7d56f5', front: '#9c89de' };
 
 const COLORS = {
   paper: '#f5f5f5',
@@ -92,54 +80,6 @@ const noRaycast = () => null;
 // Larghezza stimata della pillola in base al testo
 const pillWidth = title => 0.32 + title.length * FONT * 0.56;
 
-// Larghezza di una cartella di categoria: la cartella o la sua scritta, se è più larga
-const folderWidth = label => Math.max(W * SUB, label.length * SUB_FONT * 0.5);
-
-// Divide gli oggetti nel minor numero di righe che stanno nello spazio (max), con larghezze
-// il più possibile uguali: va a capo quando la riga è più vicina alla media senza l'oggetto dopo
-function splitRows(widths, max, gap) {
-  const total = widths.reduce((sum, w) => sum + w + gap, -gap);
-  for (let count = Math.max(1, Math.ceil(total / max)); ; count++) {
-    const target = total / count;
-    const rows = [[]];
-    let width = 0;
-    widths.forEach((w, i) => {
-      const next = width + (width ? gap : 0) + w;
-      if (width && (next > max || next - target > target - width)) {
-        rows.push([]);
-        width = 0;
-      }
-      rows[rows.length - 1].push(i);
-      width += (width ? gap : 0) + w;
-    });
-    if (rows.length <= count) return rows;
-  }
-}
-
-// Dispone gli oggetti su righe ordinate sopra la cartella (dal basso verso l'alto): righe
-// bilanciate e centrate, oggetti dritti e alla stessa distanza. y: altezza della prima riga
-function arrange(widths, spread, gap, y, row) {
-  const pos = [];
-  splitRows(widths, spread * 2, gap).forEach((line, ri) => {
-    let x = -line.reduce((sum, i) => sum + widths[i] + gap, -gap) / 2;
-    line.forEach(i => {
-      pos[i] = { w: widths[i], x: x + widths[i] / 2, y: y + ri * row };
-      x += widths[i] + gap;
-    });
-  });
-  return pos;
-}
-
-// Delle note conta il centro della pillola, delle cartelle la base, con la scritta sotto.
-// Le cartelle stanno in caselle larghe uguali (quanto la scritta più lunga), come le icone del
-// Finder: così sono equidistanti e, se sono dispari, quella di mezzo sta sopra la cartella grande
-const notesLayout = (notes, spread) =>
-  arrange(notes.map(note => pillWidth(note.title)), spread, GAP, H + TAB + LIFT + PILL_H / 2, ROW);
-const foldersLayout = (categories, spread) => {
-  const width = Math.max(...categories.map(c => folderWidth(c.label)));
-  return arrange(categories.map(() => width), spread, SUB_SPACING, H + TAB + LIFT + SUB_LABEL_GAP + SUB_FONT, SUB_ROW);
-};
-
 // Molla smorzata: con poco smorzamento supera il bersaglio e rimbalza
 function stepSpring(s, target, delta, damping) {
   const k = 180;
@@ -150,11 +90,11 @@ function stepSpring(s, target, delta, damping) {
   }
 }
 
-// Molla di una nota o di una cartella di categoria: va a 1 quando è il suo turno di uscire (out),
-// a 0 quando è quello di rientrare. Esce in ordine, rientra in ordine inverso e più rapida;
-// finché non è il suo turno continua a fare quello che faceva
+// Molla di una nota: va a 1 quando è il suo turno di uscire (out), a 0 quando è quello di
+// rientrare. Esce in ordine, rientra in ordine inverso e più rapida; finché non è il suo turno
+// continua a fare quello che faceva
 function stepOut(s, out, index, count, st, now, delta, reduce) {
-  const start = out ? st.enterAt + index * STAGGER : st.changedAt + (count - 1 - index) * STAGGER * 0.5;
+  const start = st.changedAt + (out ? index * STAGGER : (count - 1 - index) * STAGGER * 0.5);
   if (now > start) s.goal = out ? 1 : 0;
   const goal = s.goal ?? 0;
   if (reduce) {
@@ -166,12 +106,10 @@ function stepOut(s, out, index, count, st, now, delta, reduce) {
   return goal;
 }
 
-const easeInOut = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-
 // Tempo della cartella, in secondi: quello dell'orologio di R3F, che però riparte da zero quando
 // la scena si ferma e riprende (dietro una scheda aperta, vedi HomeScene). Qui invece riprende da
-// dove era, così le note, le cartelle posate e gli altri tempi restano com'erano. clock.elapsedTime
-// non cambia durante un fotogramma: tutte le parti della cartella vedono lo stesso tempo
+// dove era, così le note e gli altri tempi restano com'erano. clock.elapsedTime non cambia
+// durante un fotogramma: tutte le parti della cartella vedono lo stesso tempo
 function folderTime(clock, time) {
   const raw = clock.elapsedTime;
   if (raw < time.raw) time.offset += time.raw - raw;
@@ -179,68 +117,112 @@ function folderTime(clock, time) {
   return raw + time.offset;
 }
 
-// Quanto la cartella della categoria `id` si è posata sulla cartella grande: 0 al suo posto,
-// 1 posata (allora sparisce, e la cartella grande ha preso il suo colore)
-function mergeAt(st, id, now, reduce) {
-  const m = st.merges[id];
-  if (!m) return 0;
-  const t = reduce ? Number(now >= m.at) : (now - m.at) / MERGE;
-  if (t >= 1) return m.to;
-  return t <= 0 ? m.from : m.from + (m.to - m.from) * easeInOut(t);
-}
-
-// Zona che lo sfondo lascia sgombra attorno alla scritta di una cartella di categoria (vedi
-// StippleSpace): centro e semiassi in px CSS dall'alto, proiettati dalla cartella così la seguono
-// mentre esce, fluttua e si inclina. Proporzioni come per la scritta sotto la cartella grande
-// (src/data/background.js): semiassi 0.82 volte la larghezza e il corpo, centro delle lettere
-// 0.86 corpi sotto il loro bordo alto. amount (0-1) la fa crescere insieme alla scritta
+// La zona attorno a un'ellisse del gruppo, centrata in (0, y) con semiassi hw e hh, in px CSS
+// dall'alto, e la sua distanza dalla telecamera: il fiore la tiene sgombra (vedi outsideZones in
+// src/three/flower/shaders.js). amount (0-1) la fa crescere insieme a quello che contiene
 const probe = new Vector3();
-function labelZone(group, width, amount, camera, size) {
-  const y = -SUB_LABEL_GAP - 0.86 * SUB_FONT;
-  const toScreen = (x, ly) => {
-    probe.set(x, ly, 0.06);
+function screenZone(group, y, hw, hh, z, amount, camera, size) {
+  const toScreen = (lx, ly) => {
+    probe.set(lx, ly, z);
     group.localToWorld(probe).project(camera);
     return [((probe.x + 1) / 2) * size.width, ((1 - probe.y) / 2) * size.height];
   };
   group.updateWorldMatrix(true, false);
   const [cx, cy] = toScreen(0, y);
-  const [ex] = toScreen(0.82 * width, y);
-  const [, ey] = toScreen(0, y + 0.82 * SUB_FONT);
-  return [cx, cy, Math.abs(ex - cx) * amount, Math.abs(cy - ey) * amount];
+  const [ex] = toScreen(hw, y);
+  const [, ey] = toScreen(0, y + hh);
+  probe.set(0, y, z);
+  const depth = -group.localToWorld(probe).applyMatrix4(camera.matrixWorldInverse).z;
+  return [cx, cy, Math.abs(ex - cx) * amount, Math.abs(cy - ey) * amount, depth];
 }
 
-function Note({ item, category, index, count, target, palette, state, time, reduce, onSelect, setHovering }) {
+const slot = new Vector3();
+const spot = new Vector3();
+const folderInverse = new Matrix4();
+const pull = new Vector3();
+const itemColor = new Color(COLORS.item);
+const hoverColor = new Color(PALETTE.hover);
+
+// Un progetto: esce dalla cartella e va al suo posto sull'orbita, che gira; preso, segue il
+// puntatore (drag) e lasciato ci torna a molla. Dietro il fiore si vede attraverso i suoi punti
+// (zone: vedi screenZone)
+function Note({ item, index, count, place, orbit, drag, zone, onZone, state, time, reduce, onSelect, onGrab, onHover, setHovering }) {
   const group = useRef();
   const mesh = useRef();
+  const material = useRef();
   const spring = useRef({ x: 0, v: 0 });
+  const away = useRef({ x: new Vector3(), v: new Vector3() }); // spostamento dal suo posto, nel mondo
+  const zoned = useRef(false);
   const [hovered, setHovered] = useState(false);
-  const geometry = useMemo(() => pill(target.w, PILL_H), [target.w]);
+  const width = pillWidth(item.title);
+  const geometry = useMemo(() => pill(width, PILL_H), [width]);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => zoned.current && onZone?.(zone, null), [onZone, zone]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, camera, size }, delta) => {
     const g = group.current;
     const st = state.current;
+    const pl = place.current;
     const now = folderTime(clock, time.current);
-    // Fuori quando la cartella è aperta sulla sua categoria (o, senza categorie, quando è aperta)
-    const goal = stepOut(spring.current, st.open && st.category === category, index, count, st, now, delta, reduce);
+    const goal = stepOut(spring.current, st.open, index, count, st, now, delta, reduce);
     const p = spring.current.x;
 
     // Nascosta quando è dentro la cartella, e fino a metà strada non risponde al mouse
-    g.visible = p > 0.01 || goal > 0;
+    g.visible = (p > 0.01 || goal > 0) && pl.shown;
     mesh.current.raycast = p > 0.5 ? Mesh.prototype.raycast : noRaycast;
 
-    // Parte da dentro la cartella (dietro il fronte) e sale nella posizione finale;
-    // poi fluttuano tutte insieme, piano, così il gruppo resta ordinato
-    const drift = reduce ? 0 : Math.sin(now * 1.4) * 0.02 * p;
-    g.position.set(
-      MathUtils.lerp(target.x * 0.15, target.x, p),
-      MathUtils.lerp(H * 0.45, target.y, p) + drift,
-      MathUtils.lerp(0.06, 0.35, p),
-    );
-    const hoverScale = MathUtils.damp(g.userData.hover ?? 1, hovered ? 1.06 : 1, 12, delta);
-    g.userData.hover = hoverScale;
-    g.scale.setScalar(MathUtils.lerp(0.6, 1, Math.min(Math.max(p, 0), 1.2)) * hoverScale);
+    // Il suo posto sull'orbita (equidistanti; la prima parte davanti) e quanto è davanti (1) o
+    // in fondo (0)
+    const a = orbit.current.angle - Math.PI / 2 + (index / count) * Math.PI * 2;
+    orbitPoint(pl, a, slot);
+    const front = (1 - Math.sin(a)) / 2;
+
+    // Presa segue il puntatore; lasciata torna al suo posto a molla
+    const d = drag.current;
+    const held = d?.id === item.id && d.moved;
+    const s = away.current;
+    if (held) {
+      s.x.lerp(pull.copy(d.point).sub(slot), 1 - Math.exp(-delta * 30));
+      s.v.set(0, 0, 0);
+    } else if (s.x.lengthSq() > 1e-8 || s.v.lengthSq() > 1e-8) {
+      const dt = Math.min(delta, 1 / 30) / 2;
+      for (let n = 0; n < 2; n++) {
+        s.v.addScaledVector(s.x, -ORBIT.spring * dt).multiplyScalar(1 - ORBIT.damping * dt);
+        s.x.addScaledVector(s.v, dt);
+      }
+      if (reduce) s.x.set(0, 0, 0);
+    }
+
+    // Parte da dentro la cartella (dietro il fronte) e va al suo posto; lì fluttua appena, ognuna
+    // col suo ritmo
+    const { lerp } = MathUtils;
+    g.parent.worldToLocal(spot.copy(slot).add(s.x));
+    const drift = reduce ? 0 : Math.sin(now * 1.3 + index * 1.7) * 0.025 * p;
+    g.position.set(lerp(0, spot.x, p), lerp(H * 0.45, spot.y, p) + drift, lerp(0.06, spot.z, p));
+    const up = MathUtils.damp(g.userData.up ?? 1, held ? ORBIT.held : hovered ? 1.06 : 1, 12, delta);
+    g.userData.up = up;
+    const near = (camera.position.distanceTo(spot.copy(slot).add(s.x)) / camera.position.distanceTo(pl.ring.center)) ** (1 - ORBIT.perspective);
+    const grow = lerp(ORBIT.size[0], ORBIT.size[1], pl.narrow) * near;
+    g.scale.setScalar(lerp(0.5, 1, Math.min(Math.max(p, 0), 1.2)) * up * grow);
+    // In fondo un po' più scura, come più lontana dalla luce
+    material.current.color.copy(hovered || held ? hoverColor : itemColor).multiplyScalar(held ? 1 : lerp(ORBIT.dim, 1, front));
+
+    // Attorno alla pillola i punti del fiore davanti a lei non la nascondono: dietro il fiore,
+    // si vede attraverso di loro (distanza negativa). Quando sparisce la zona si toglie, una volta
+    if (onZone && zone !== undefined) {
+      if (g.visible && p > 0.3) {
+        const z = screenZone(g, 0, (width / 2) * 1.1, (PILL_H / 2) * 1.5, 0.03, Math.min(1, p), camera, size);
+        z[4] = -z[4];
+        onZone(zone, z);
+        zoned.current = true;
+      } else if (zoned.current) {
+        onZone(zone, null);
+        zoned.current = false;
+      }
+    }
   });
+
+  const isMine = e => e.intersections[0]?.object.userData.note === item.id && state.current.open;
 
   return (
     <group ref={group} visible={false}>
@@ -252,19 +234,25 @@ function Note({ item, category, index, count, target, palette, state, time, redu
         geometry={geometry}
         userData={{ note: item.id }}
         onPointerMove={e => {
-          setHovered(e.intersections[0]?.object.userData.note === item.id);
+          const mine = e.intersections[0]?.object.userData.note === item.id;
+          setHovered(mine);
+          onHover(item.id, mine);
           setHovering(true);
         }}
         onPointerOut={() => {
           setHovered(false);
+          onHover(item.id, false);
           setHovering(false);
         }}
+        onPointerDown={e => {
+          if (isMine(e)) onGrab(item.id, e);
+        }}
         onClick={e => {
-          const st = state.current;
-          if (e.intersections[0]?.object.userData.note === item.id && st.open && st.category === category) onSelect(item);
+          // Un trascinamento non è un clic
+          if (e.delta <= DRAG_FROM && isMine(e)) onSelect(item);
         }}
       >
-        <meshStandardMaterial color={hovered ? palette.hover : COLORS.item} roughness={0.45} />
+        <meshStandardMaterial ref={material} color={COLORS.item} roughness={0.45} />
       </mesh>
       <Suspense fallback={null}>
         <Text
@@ -272,7 +260,7 @@ function Note({ item, category, index, count, target, palette, state, time, redu
           position={[0, 0, 0.03]}
           userData={{ note: item.id }}
           fontSize={FONT}
-          color={hovered ? palette.ink : COLORS.ink}
+          color={hovered ? PALETTE.ink : COLORS.ink}
           anchorX="center"
           anchorY="middle"
         >
@@ -283,205 +271,50 @@ function Note({ item, category, index, count, target, palette, state, time, redu
   );
 }
 
-// Cartella di una categoria: esce dalla cartella grande come le note e, scelta, ci si posa sopra
-// diventando grande quanto lei (vedi mergeAt). Puntatore e clic li prende un rettangolo invisibile
-// davanti a cartella e scritta, così rispondono anche gli spazi tra un pezzo e l'altro
-function CategoryFolder({ category, index, count, target, palette, geometry, state, time, reduce, onZone, onOpen, setHovering }) {
-  const group = useRef();
-  const body = useRef();
-  const front = useRef();
-  const paper = useRef();
-  const label = useRef();
-  const hit = useRef();
-  const spring = useRef({ x: 0, v: 0 });
-  const textWidth = useRef(category.label.length * SUB_FONT * 0.5); // stimata, poi misurata da troika
-  const [hovered, setHovered] = useState(false);
-  const top = SUB * (H + TAB);
-  const bottom = SUB_LABEL_GAP + SUB_FONT;
-  useEffect(() => () => onZone?.(index, null), [onZone, index]);
-
-  useFrame(({ clock, camera, size }, delta) => {
-    const g = group.current;
-    const st = state.current;
-    const now = folderTime(clock, time.current);
-    const out = st.open && st.category === null;
-    // Quella scelta resta fuori: da lì si posa sulla cartella grande
-    const goal = stepOut(spring.current, out || st.category === category.id, index, count, st, now, delta, reduce);
-    const p = spring.current.x;
-    const m = mergeAt(st, category.id, now, reduce);
-
-    // Rientrando rimpicciolisce e sparisce appena è dentro, senza indugiare nella cartella aperta
-    g.visible = (p > 0.05 || goal > 0) && m < 1;
-    hit.current.raycast = out && p > 0.5 ? Mesh.prototype.raycast : noRaycast;
-
-    // Mentre si posa sulla cartella grande, o ne riparte, le sta davanti anche dove il fronte
-    // aperto sporge: si disegna dopo di lei senza guardare la profondità (retro, foglio e fronte,
-    // in quest'ordine)
-    const onTop = m > 0;
-    if (onTop !== g.userData.onTop) {
-      g.userData.onTop = onTop;
-      body.current.traverse(o => {
-        if (!o.isMesh) return;
-        o.renderOrder = onTop ? 10 + o.userData.layer : 0;
-        o.material.depthFunc = onTop ? AlwaysDepth : LessEqualDepth;
-      });
-    }
-
-    // Sotto il puntatore si ingrandisce un po' e si socchiude
-    const hover = MathUtils.damp(g.userData.hover ?? 0, hovered && out ? 1 : 0, 12, delta);
-    g.userData.hover = hover;
-
-    // Come le note: da dentro la cartella grande al suo posto, dove fluttua. Scelta, va da lì al
-    // posto della cartella grande, appena davanti, e con la sua grandezza
-    const { lerp } = MathUtils;
-    const drift = reduce ? 0 : Math.sin(now * 1.4) * 0.02 * p;
-    g.position.set(
-      lerp(lerp(target.x * 0.15, target.x, p), 0, m),
-      lerp(lerp(H * 0.15, target.y, p) + drift, 0, m),
-      lerp(lerp(0.06, 0.35, p), 0.012, m),
-    );
-    g.scale.setScalar(lerp(lerp(0.3, 1, Math.min(Math.max(p, 0), 1.2)) * (1 + 0.06 * hover), 1 / SUB, m));
-    front.current.rotation.x = lerp(REST_ANGLE + hover * PEEK, OPEN_ANGLE, m);
-    paper.current.position.y = lerp(H * (0.45 + 0.08 * hover), H * 0.65, m);
-    // La scritta compare quando la cartella è quasi fuori e svanisce mentre si posa; lo sfondo le
-    // tiene attorno una zona sgombra, che cresce e cala con lei
-    const shown = MathUtils.clamp((p - 0.6) / 0.3, 0, 1) * (1 - Math.min(m / 0.3, 1));
-    if (label.current) label.current.fillOpacity = shown; // la scritta c'è quando c'è il font
-    if (onZone) onZone(index, g.visible && shown > 0 ? labelZone(g, textWidth.current, shown, camera, size) : null);
-  });
-
-  return (
-    <group ref={group} visible={false}>
-      <group ref={body} scale={SUB}>
-        <mesh geometry={geometry.back} rotation-x={BACK_ANGLE} raycast={noRaycast} userData={{ layer: 0 }}>
-          <meshStandardMaterial color={palette.back} roughness={0.7} toneMapped={false} />
-        </mesh>
-        <mesh ref={paper} position={[0, H * 0.45, 0.03]} rotation-x={BACK_ANGLE} raycast={noRaycast} userData={{ layer: 1 }}>
-          <boxGeometry args={[W * 0.84, H * 0.5, 0.01]} />
-          <meshStandardMaterial color={COLORS.paper} roughness={0.9} />
-        </mesh>
-        <group ref={front} position-z={0.07} rotation-x={REST_ANGLE}>
-          <mesh geometry={geometry.front} raycast={noRaycast} userData={{ layer: 2 }}>
-            <meshStandardMaterial color={palette.front} roughness={0.55} toneMapped={false} />
-          </mesh>
-        </group>
-      </group>
-      <Suspense fallback={null}>
-        <Text
-          {...TEXT}
-          ref={label}
-          position={[0, -SUB_LABEL_GAP, 0.06]}
-          fontSize={SUB_FONT}
-          color={COLORS.label}
-          fillOpacity={0}
-          anchorX="center"
-          anchorY="top"
-          raycast={noRaycast}
-          onSync={mesh => {
-            const bounds = mesh.textRenderInfo?.blockBounds;
-            if (bounds) textWidth.current = bounds[2] - bounds[0];
-          }}
-        >
-          {category.label}
-        </Text>
-      </Suspense>
-      <mesh
-        ref={hit}
-        position={[0, (top - bottom) / 2, 0.2]}
-        userData={{ note: `category:${category.id}` }}
-        onPointerMove={e => {
-          setHovered(e.intersections[0]?.object === hit.current);
-          setHovering(true);
-        }}
-        onPointerOut={() => {
-          setHovered(false);
-          setHovering(false);
-        }}
-        onClick={e => {
-          if (e.intersections[0]?.object === hit.current) onOpen(category.id);
-        }}
-      >
-        <planeGeometry args={[target.w + 0.1, top + bottom + 0.1]} />
-        <meshBasicMaterial visible={false} />
-      </mesh>
-    </group>
-  );
-}
-
-// items: le note; con categories ([{ id, label, color }]) ogni nota va nella sua (item.category).
-// onOpenChange(open): avvisa quando si apre o si chiude (lo sfondo ci accende la sua luce).
-// onLabelChange(ratio): larghezza della scritta sotto la cartella rispetto a quella di label,
-// che cambia quando diventa un percorso (lo sfondo le tiene attorno una zona sgombra).
-// onLabelZone(index, zone): a ogni fotogramma, la zona sgombra attorno alla scritta della
-// cartella di categoria index (vedi labelZone), o null quando la scritta non si vede.
-// onPulse(color): quando si apre una cartella, col suo colore (lo sfondo fa partire un'onda di
-// luce): la cartella grande quando si apre, quella di una categoria quando ci si è posata sopra
-// onEdge(color): il colore dei bordi della galassia per la cartella aperta (null: quello di partenza)
-// onReady(): una volta, quando la cartella è stata disegnata con la sua scritta (o dopo un secondo,
-// se il font tarda): da lì la scena si può mostrare
-function FolderFloat3D({
-  items,
-  categories,
-  label = 'projects',
-  onSelect,
-  onOpenChange,
-  onLabelChange,
-  onLabelZone,
-  onPulse,
-  onEdge,
-  onReady,
-}) {
-  const viewport = useThree(s => s.viewport);
+// items: i progetti. place: ref col posto della cartella nel fiore (vedi
+// src/three/flower/place.js): dove sta, come è girata, quanto è grande, se si vede, quanto è
+// uscita, se si può aprire e l'orbita dei progetti.
+// onGrabChange(grabbing): quando si prende e si lascia un progetto (intanto la telecamera non gira)
+// onOpenChange(open): avvisa quando si apre o si chiude (il fiore ci accende la sua luce).
+// onLabelZone(index, zone): a ogni fotogramma, le zone che il fiore tiene sgombre: 0 la scritta
+// della cartella, poi quelle attorno ai progetti e infine quella attorno alla cartella; null
+// quando non servono (vedi screenZone).
+// onPulse(color): quando la cartella si apre, col suo colore (il fiore fa partire un'onda di luce)
+// onEdge(color): il colore dei petali per la cartella aperta (null: nessuno, da chiusa)
+function FolderFloat3D({ items, label = 'projects', place, onSelect, onOpenChange, onGrabChange, onLabelZone, onPulse, onEdge }) {
   const [hovering, setHovering] = useState(false);
-  // category: la categoria aperta (null: le cartelle delle categorie, o le note se non ce ne sono).
-  // enterAt: quando comincia a uscire quello che si vede al nuovo livello. merges: vedi mergeAt
-  const state = useRef({ open: false, category: null, changedAt: 0, enterAt: 0, merges: {} });
-  const [category, setCategory] = useState(null); // la stessa, per la scritta
+  const state = useRef({ open: false, changedAt: 0 });
   const lastClick = useRef(null);
   const root = useRef();
   const front = useRef();
   const paper = useRef();
-  const backMat = useRef();
-  const frontMat = useRef();
-  const tint = useRef(null); // la categoria di cui la cartella grande ha il colore
-  const edgeShown = useRef(null); // il colore chiesto per i bordi della galassia (vedi onEdge)
-  const labelBase = useRef(0); // larghezza della scritta label, misurata
-  const ready = useRef({ since: null, label: false, sent: false }); // vedi onReady
+  const outer = useRef();
+  const folder = useRef();
+  const labelText = useRef();
+  const keyLight = useRef();
+  const fillLight = useRef();
+  const labelWidth = useRef(0); // larghezza della scritta, misurata
+  const edgeShown = useRef(null); // il colore chiesto per i petali (vedi onEdge)
   const hint = useRef({ shown: 0, x: 0, v: 0 }); // secondi in vista e molla dell'accenno
+  // L'orbita: angolo e velocità (rallenta fino a fermarsi sotto il puntatore e mentre si trascina)
+  const orbit = useRef({ angle: 0, speed: 0 });
+  const hover = useRef(null); // la nota sotto il puntatore
+  const onHover = (id, on) => {
+    if (on) hover.current = id;
+    else if (hover.current === id) hover.current = null;
+  };
+  const drag = useRef(null); // la nota presa: { id, point (dove la porta il puntatore), moved }
+  const release = useRef(null);
   const clock = useThree(s => s.clock);
+  const camera = useThree(s => s.camera);
+  const gl = useThree(s => s.gl);
   const time = useRef({ raw: 0, offset: 0 }); // vedi folderTime
   useCursor(hovering);
 
   const reduce = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
 
-  // Su schermi stretti rimpicciolisce tutto (ma non troppo) e stringe le righe di note
-  const scale = Math.min(1, viewport.width / 3.2);
-  const spread = Math.min(2.2, (viewport.width / scale) / 2 - 0.3);
-
-  // Le note divise per categoria, ognuna con la sua disposizione (senza categorie: tutte insieme),
-  // e le cartelle delle categorie
-  const grouped = Boolean(categories?.length);
-  const sets = useMemo(() => {
-    const keys = grouped ? categories.map(c => c.id) : [null];
-    return keys.map(key => {
-      const notes = key === null ? items : items.filter(item => item.category === key);
-      return { key, notes, pos: notesLayout(notes, spread) };
-    });
-  }, [items, categories, grouped, spread]);
-  const folderPos = useMemo(() => (grouped ? foldersLayout(categories, spread) : []), [categories, grouped, spread]);
-  const paletteOf = id => PALETTES[categories?.find(c => c.id === id)?.color] ?? PALETTES.blue;
-
-  useEffect(() => {
-    if (!grouped || !import.meta.env.DEV) return;
-    const ids = new Set(categories.map(c => c.id));
-    items
-      .filter(item => !ids.has(item.category))
-      .forEach(item => console.warn(`FolderFloat3D: "${item.id}" non è in nessuna categoria e non si vede`));
-  }, [items, categories, grouped]);
-
   const backGeo = useMemo(() => folderBack(W, H, R, TAB), []);
   const frontGeo = useMemo(() => roundedRect(W, H * 0.76, R), []);
-  const geometry = useMemo(() => ({ back: backGeo, front: frontGeo }), [backGeo, frontGeo]);
   useEffect(
     () => () => {
       backGeo.dispose();
@@ -489,69 +322,92 @@ function FolderFloat3D({
     },
     [backGeo, frontGeo],
   );
+  // I punti da cui si compone: sul fronte e sulla parte del retro che si vede sopra il fronte
+  // (la striscia in alto e la linguetta), messi come lo sono a cartella chiusa
+  const gather = useMemo(() => {
+    const narrow = Math.min(window.innerWidth, window.innerHeight) < 600;
+    const frontTop = H * 0.76 * Math.cos(REST_ANGLE);
+    return createGather(
+      [
+        { geometry: backGeo, matrix: new Matrix4().makeRotationX(BACK_ANGLE), color: LIT.back, share: 0.3, keep: p => p.y > frontTop - 0.01 },
+        { geometry: frontGeo, matrix: new Matrix4().makeTranslation(0, 0, 0.07).multiply(new Matrix4().makeRotationX(REST_ANGLE)), color: LIT.front },
+      ],
+      GATHER.count[narrow ? 1 : 0],
+      H + TAB,
+    );
+  }, [backGeo, frontGeo]);
+  useEffect(() => () => gather.dispose(), [gather]);
+  const sparks = useRef(); // i punti
+  const materials = useRef([]); // della cartella: mostrano solo i grani già pieni (place.solid)
+  useEffect(() => () => release.current?.(), []);
 
-  // Porta la cartella a un livello: chiusa, aperta sulle categorie (next null) o su una categoria
-  const setView = (open, next = null) => {
+  const setOpen = open => {
     const st = state.current;
-    if (st.open === open && st.category === next) return;
-    const now = folderTime(clock, time.current);
-    const merges = { ...st.merges };
-    // La cartella della categoria che si lascia torna al suo posto, quella scelta si posa
-    if (st.category !== null && st.category !== next) {
-      merges[st.category] = { from: mergeAt(st, st.category, now, reduce), to: 0, at: now + FOLDERS_DELAY };
-    }
-    if (next !== null) merges[next] = { from: mergeAt(st, next, now, reduce), to: 1, at: now + MERGE_DELAY };
-    const enterAt = now + (!st.open ? 0 : next !== null ? NOTES_DELAY : FOLDERS_DELAY);
-    state.current = { open, category: next, changedAt: now, enterAt, merges };
-    setCategory(next);
-    if (st.open !== open) onOpenChange?.(open);
-    if (open && !st.open) onPulse?.(PALETTES.blue.front);
+    if (st.open === open) return;
+    state.current = { open, changedAt: folderTime(clock, time.current) };
+    onOpenChange?.(open);
+    if (open) onPulse?.(PALETTE.front);
   };
 
-  // Indietro di un livello: dalla categoria alle categorie, da lì si chiude
-  const goUp = () => {
-    if (state.current.category !== null) setView(true);
-    else setView(false);
+  // Presa di una nota: la si trascina su un piano rivolto verso la telecamera, alla sua
+  // distanza, tenendola per il punto dove la si è presa. Il movimento lo seguono window e i
+  // suoi eventi, così continua anche fuori dalla nota e fuori dallo schermo
+  const grab = (id, e) => {
+    release.current?.();
+    const at = e.eventObject.getWorldPosition(new Vector3());
+    const plane = new Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new Vector3()), at);
+    const hit = e.ray.intersectPlane(plane, new Vector3()) ?? at.clone();
+    const d = { id, point: at.clone(), offset: at.clone().sub(hit), moved: false, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, pointer: e.pointerId };
+    drag.current = d;
+    onGrabChange?.(true);
+    const ray = new Raycaster();
+    const ndc = new Vector2();
+    const move = ev => {
+      if (ev.pointerId !== d.pointer) return;
+      if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < DRAG_FROM) return;
+      if (!d.moved) document.body.style.cursor = 'grabbing';
+      d.moved = true;
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      if (ray.ray.intersectPlane(plane, hit)) d.point.copy(hit).add(d.offset);
+    };
+    const up = ev => {
+      if (ev.pointerId === d.pointer) release.current?.();
+    };
+    release.current = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (d.moved) document.body.style.cursor = '';
+      if (drag.current === d) drag.current = null;
+      onGrabChange?.(false);
+      release.current = null;
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
-  const openCategory = id => {
-    const st = state.current;
-    if (st.open && st.category === null) setView(true, id);
+  // La zona attorno alla scritta della cartella: semiassi 0.82 volte la larghezza e il corpo,
+  // centro delle lettere 0.86 corpi sotto il loro bordo alto. Distanza 0: è una scritta, lì i
+  // punti del fiore si spengono
+  const labelZoneOf = (group, width, amount, size) => {
+    const zone = screenZone(group, LABEL_Y - 0.86 * LABEL_SIZE, 0.82 * width, 0.82 * LABEL_SIZE, 0.1, amount, camera, size);
+    zone[4] = 0;
+    return zone;
   };
 
-  // La scritta, che dentro una categoria diventa il percorso, e la sua larghezza misurata da troika
-  const current = grouped ? categories.find(c => c.id === category) : null;
-  const text = current ? `${label} / ${current.label}` : label;
-  const onLabelSync = mesh => {
-    const bounds = mesh.textRenderInfo?.blockBounds;
-    if (!bounds) return;
-    const width = bounds[2] - bounds[0];
-    if (mesh.text === label) labelBase.current = width;
-    if (labelBase.current) onLabelChange?.(width / labelBase.current);
-    ready.current.label = true;
-  };
-
-  useFrame(({ pointer }, delta) => {
+  useFrame(({ pointer, size }, delta) => {
     const st = state.current;
     const isOpen = st.open;
+    const pl = place.current;
     const k = reduce ? 1000 : 9;
-    const now = folderTime(clock, time.current);
-
-    // Pronta da mostrare (vedi onReady): la cartella si disegna da questo fotogramma, la scritta
-    // quando troika l'ha impaginata
-    const r = ready.current;
-    if (!r.sent) {
-      r.since ??= now;
-      if (r.label || now - r.since > 1) {
-        r.sent = true;
-        onReady?.();
-      }
-    }
 
     // Accenno (vedi HINT). Niente se la cartella è già stata aperta, se il puntatore ci è sopra
     // prima del momento (l'ha già trovata) o se il sistema chiede meno movimento
     let peek = 0;
-    if (!hinted) {
+    if (!hinted && pl.interactive) {
       const h = hint.current;
       // Lo stesso passo della molla: il tempo con la scheda del browser in secondo piano non conta
       h.shown += Math.min(delta, 1 / 30);
@@ -564,23 +420,15 @@ function FolderFloat3D({
       }
     }
 
-    // Il colore è quello della categoria la cui cartella ci si è posata sopra, se c'è: cambia
-    // mentre quella la copre, così il passaggio non si vede
-    let tinted = null;
-    for (const id in st.merges) if (mergeAt(st, id, now, reduce) >= 1) tinted = id;
-    if (tinted !== tint.current) {
-      tint.current = tinted;
-      const palette = paletteOf(tinted);
-      backMat.current.color.set(palette.back);
-      frontMat.current.color.set(palette.front);
-      // Si è appena posata la cartella di una categoria, o si è tornati dalla categoria alla
-      // cartella grande (che torna blue): parte l'onda del suo colore
-      if (tinted !== null || st.open) onPulse?.(palette.front);
-    }
+    // L'orbita gira piano, e si ferma sotto il puntatore e mentre si trascina una nota
+    const o = orbit.current;
+    const still = reduce || hover.current !== null || drag.current !== null;
+    o.speed = MathUtils.damp(o.speed, isOpen && !still ? (Math.PI * 2) / ORBIT.period : 0, 2.5, delta);
+    o.angle += o.speed * Math.min(delta, 0.1);
 
-    // Bordi della galassia: il colore pallido della cartella aperta (quella grande o la
-    // categoria), che arriva con l'onda; da chiusa tornano al colore di partenza
-    const edge = st.open ? paletteOf(tinted).edge : null;
+    // Petali del fiore: il colore della cartella aperta, che arriva con l'onda; da chiusa
+    // tornano bianchi
+    const edge = isOpen ? PALETTE.front : null;
     if (edge !== edgeShown.current) {
       edgeShown.current = edge;
       onEdge?.(edge);
@@ -590,103 +438,156 @@ function FolderFloat3D({
     front.current.rotation.x = MathUtils.damp(front.current.rotation.x, isOpen ? OPEN_ANGLE : REST_ANGLE + peek * HINT.angle, k, delta);
     paper.current.position.y = MathUtils.damp(paper.current.position.y, isOpen ? H * 0.65 : H * 0.45 + peek * HINT.paper, k, delta);
     root.current.position.y = MathUtils.damp(root.current.position.y, peek * HINT.lift, 20, delta);
+    // Le luci girano con la telecamera: cartella e note, sempre rivolte verso di lei, restano
+    // illuminate allo stesso modo da qualunque lato si guardi il fiore
+    keyLight.current.position.set(2, 3, 5).applyQuaternion(camera.quaternion);
+    fillLight.current.position.set(-3, 0.5, 2).applyQuaternion(camera.quaternion);
+    // Dove dice il fiore, rivolta verso la telecamera
+    outer.current.position.copy(pl.position);
+    outer.current.quaternion.copy(pl.quaternion);
+    outer.current.scale.setScalar(pl.scale);
+    outer.current.visible = pl.shown && pl.gather > 0;
+    // La scritta compare quando la cartella è uscita dal fiore, e il fiore le tiene attorno una
+    // zona sgombra che cresce con lei. La si cerca tra i figli (dentro il Suspense React può
+    // ricrearla)
+    const t = labelText.current;
+    if (t && t.fillOpacity !== pl.reveal) t.fillOpacity = pl.reveal;
+    // (prima nascosta: anche trasparente coprirebbe i punti del fiore dietro di lei)
+    if (t) t.visible = pl.reveal > 0;
+    if (onLabelZone && folder.current) {
+      const shown = pl.shown && pl.reveal > 0 && labelWidth.current;
+      onLabelZone(0, shown ? labelZoneOf(folder.current, labelWidth.current, pl.reveal, size) : null);
+      // E quando la cartella c'è, i petali davanti a lei non la nascondono (distanza negativa: vedi
+      // screenZone). Prima no: i punti che salgono dal cuore del fiore restano dietro i petali
+      const body = pl.shown && pl.solid > 0 ? screenZone(folder.current, (H + TAB) / 2, W * 0.75, (H + TAB) * 0.75, 0.05, 1, camera, size) : null;
+      if (body) body[4] = -body[4];
+      onLabelZone(1 + items.length, body);
+    }
+
     // Leggera inclinazione verso il puntatore per dare profondità
     if (!reduce) {
-      root.current.rotation.y = MathUtils.damp(root.current.rotation.y, pointer.x * 0.25, 4, delta);
-      root.current.rotation.x = MathUtils.damp(root.current.rotation.x, -pointer.y * 0.12, 4, delta);
+      root.current.rotation.y = MathUtils.damp(root.current.rotation.y, pointer.x * 0.1, 4, delta);
+      root.current.rotation.x = MathUtils.damp(root.current.rotation.x, -pointer.y * 0.05, 4, delta);
+    }
+
+    // Si compone (dopo aver messo a posto la cartella, per contare i grani dove sarà disegnata):
+    // i punti salgono dal cuore del fiore e vanno sulla sua faccia, e dietro di loro, dal basso,
+    // lei diventa solida e loro si spengono
+    const f = folder.current;
+    if (pl.solid < 1 || f.userData.solid !== pl.solid) {
+      f.userData.solid = pl.solid;
+      f.updateWorldMatrix(true, false);
+      folderInverse.copy(f.matrixWorld).invert();
+      for (const m of materials.current) {
+        if (!m) continue;
+        const g = grainOf(m);
+        g.solid.value = pl.solid;
+        g.inverse.value.copy(folderInverse);
+        g.top.value = H + TAB;
+      }
+    }
+    const flying = pl.shown && pl.gather > 0 && pl.solid < 1;
+    sparks.current.visible = flying;
+    if (flying) {
+      const u = sparks.current.material.uniforms;
+      f.worldToLocal(u.uHeart.value.copy(pl.heart));
+      u.uSpread.value = GATHER.spread / pl.scale;
+      u.uGather.value = pl.gather;
+      u.uSolid.value = pl.solid;
+      u.uPixel.value = gl.getPixelRatio();
     }
   });
 
   return (
     <>
       <ambientLight intensity={0.7} />
-      <directionalLight position={[2, 4, 5]} intensity={2.2} />
-      <directionalLight position={[-3, 1, 2]} intensity={0.5} />
+      <directionalLight ref={keyLight} position={[2, 4, 5]} intensity={2.2} />
+      <directionalLight ref={fillLight} position={[-3, 1, 2]} intensity={0.5} />
 
-      {/* Cartella + etichetta centrate sullo schermo */}
-      <group position={[0, -CENTER_Y * scale, 0]} scale={scale}>
-        <group ref={root} onPointerMissed={goUp}>
+      {/* Cartella + etichetta, nel cuore del fiore (place) */}
+      <group ref={outer} visible={false}>
+        <group position-y={-CENTER_Y}>
           <group
-            onClick={e => {
-              // R3F chiama il gestore una volta per ogni pezzo della cartella sotto il puntatore
-              // (fronte, foglio, retro): conta solo la prima, se no due pezzi la riaprono e richiudono
-              if (lastClick.current === e.nativeEvent) return;
-              lastClick.current = e.nativeEvent;
-              // Il clic su una nota o una cartella che sta davanti è suo
-              if (e.intersections[0]?.object.userData.note) return;
-              if (state.current.open) goUp();
-              else setView(true);
+            ref={root}
+            onPointerMissed={e => {
+              // Un clic nel vuoto la richiude (non un trascinamento per girare la telecamera)
+              if (e.type === 'click') setOpen(false);
             }}
-            onPointerOver={() => setHovering(true)}
-            onPointerOut={() => setHovering(false)}
           >
-            <mesh geometry={backGeo} rotation-x={BACK_ANGLE}>
-              <meshStandardMaterial ref={backMat} color={PALETTES.blue.back} roughness={0.7} toneMapped={false} />
-            </mesh>
-
-            <mesh ref={paper} position={[0, H * 0.45, 0.03]} rotation-x={BACK_ANGLE}>
-              <boxGeometry args={[W * 0.84, H * 0.5, 0.01]} />
-              <meshStandardMaterial color={COLORS.paper} roughness={0.9} />
-            </mesh>
-
-            <group ref={front} position-z={0.07} rotation-x={REST_ANGLE}>
-              <mesh geometry={frontGeo}>
-                <meshStandardMaterial ref={frontMat} color={PALETTES.blue.front} roughness={0.55} toneMapped={false} />
+            <group
+              ref={folder}
+              onClick={e => {
+                // Si apre solo a fiore aperto, e non alla fine di un trascinamento
+                if (!place.current.interactive || e.delta > DRAG_FROM) return;
+                // R3F chiama il gestore una volta per ogni pezzo della cartella sotto il puntatore
+                // (fronte, foglio, retro): conta solo la prima, se no due pezzi la riaprono e richiudono
+                if (lastClick.current === e.nativeEvent) return;
+                lastClick.current = e.nativeEvent;
+                // Il clic su una nota che sta davanti è suo
+                if (e.intersections[0]?.object.userData.note) return;
+                setOpen(!state.current.open);
+              }}
+              onPointerOver={() => setHovering(true)}
+              onPointerOut={() => setHovering(false)}
+            >
+              <mesh geometry={backGeo} rotation-x={BACK_ANGLE}>
+                <meshStandardMaterial ref={m => (materials.current[0] = m)} color={PALETTE.back} roughness={0.7} toneMapped={false} onBeforeCompile={grainShader} />
               </mesh>
+
+              <mesh ref={paper} position={[0, H * 0.45, 0.03]} rotation-x={BACK_ANGLE}>
+                <boxGeometry args={[W * 0.84, H * 0.5, 0.01]} />
+                <meshStandardMaterial ref={m => (materials.current[1] = m)} color={COLORS.paper} roughness={0.9} onBeforeCompile={grainShader} />
+              </mesh>
+
+              <group ref={front} position-z={0.07} rotation-x={REST_ANGLE}>
+                <mesh geometry={frontGeo}>
+                  <meshStandardMaterial ref={m => (materials.current[2] = m)} color={PALETTE.front} roughness={0.55} toneMapped={false} onBeforeCompile={grainShader} />
+                </mesh>
+              </group>
+
+              <primitive ref={sparks} object={gather.points} />
+
+              <Suspense fallback={null}>
+                <Text
+                  {...TEXT}
+                  ref={labelText}
+                  position={[0, LABEL_Y, 0.1]}
+                  fontSize={LABEL_SIZE}
+                  color={COLORS.label}
+                  fillOpacity={0}
+                  anchorX="center"
+                  anchorY="top"
+                  onSync={mesh => {
+                    const bounds = mesh.textRenderInfo?.blockBounds;
+                    if (bounds) labelWidth.current = bounds[2] - bounds[0];
+                  }}
+                >
+                  {label}
+                </Text>
+              </Suspense>
             </group>
 
-            <Suspense fallback={null}>
-              <Text
-                {...TEXT}
-                position={[0, LABEL_Y, 0.1]}
-                fontSize={LABEL_SIZE}
-                color={COLORS.label}
-                anchorX="center"
-                anchorY="top"
-                onSync={onLabelSync}
-              >
-                {text}
-              </Text>
-            </Suspense>
-          </group>
-
-          {grouped &&
-            categories.map((c, i) => (
-              <CategoryFolder
-                key={c.id}
-                category={c}
-                index={i}
-                count={categories.length}
-                target={folderPos[i]}
-                palette={paletteOf(c.id)}
-                geometry={geometry}
-                state={state}
-                time={time}
-                reduce={reduce}
-                onZone={onLabelZone}
-                onOpen={openCategory}
-                setHovering={setHovering}
-              />
-            ))}
-
-          {sets.map(set =>
-            set.notes.map((item, i) => (
+            {items.map((item, i) => (
               <Note
                 key={item.id}
                 item={item}
-                category={set.key}
                 index={i}
-                count={set.notes.length}
-                target={set.pos[i]}
-                palette={paletteOf(set.key)}
+                count={items.length}
+                place={place}
+                orbit={orbit}
+                drag={drag}
+                onHover={onHover}
+                zone={1 + i}
+                onZone={onLabelZone}
                 state={state}
                 time={time}
                 reduce={reduce}
                 onSelect={onSelect}
+                onGrab={grab}
                 setHovering={setHovering}
               />
-            )),
-          )}
+            ))}
+          </group>
         </group>
       </group>
     </>

@@ -7,17 +7,21 @@
 // camera a 6.5 unità con fov 40, cartella larga 0.7 unità e rimpicciolita sugli schermi stretti,
 // il corpo un po' sopra il centro e la scritta "projects" sotto. Se cambiano là, vanno cambiati
 // anche qui. label: centro e semiassi della zona della scritta, che lo sfondo lascia sgombra.
-// Il centro è quello delle lettere come appaiono sullo schermo (misurato), 0.39 sotto il centro:
+// Il centro è quello delle lettere come appaiono sullo schermo (misurato), 0.4 sotto il centro:
 // così la scritta sta in mezzo al vuoto e non sul suo bordo basso. rx è per "projects": quando
 // la scritta diventa un percorso (projects / systems) lo sfondo lo allarga in proporzione.
+// FOLDER_SIZE: quanto è grande la cartella rispetto alla sua misura di partenza (la usa anche
+// FolderFloat3D)
+export const FOLDER_SIZE = 0.65;
+
 const folder = (width, height) => {
   const units = 2 * 6.5 * Math.tan((20 * Math.PI) / 180); // altezza visibile in unità three.js
-  const unit = (height / units) * Math.min(1, (units * width) / height / 3.2); // px per unità
+  const unit = (height / units) * Math.min(1, (units * width) / height / 3.2) * FOLDER_SIZE; // px per unità
   return {
     x: width / 2,
-    y: height / 2 - 0.115 * unit,
+    y: height / 2 - 0.125 * unit,
     size: 0.7 * unit,
-    label: { x: width / 2, y: height / 2 + 0.39 * unit, rx: 0.34 * unit, ry: 0.09 * unit },
+    label: { x: width / 2, y: height / 2 + 0.4 * unit, rx: 0.4 * unit, ry: 0.105 * unit },
   };
 };
 
