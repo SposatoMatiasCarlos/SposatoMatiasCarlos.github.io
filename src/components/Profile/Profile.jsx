@@ -27,15 +27,26 @@ const ICONS = {
   ),
 };
 
-// In alto nella Home, sopra la galassia: a sinistra nome e una riga su di me (cliccando si
-// apre la scheda "About me"), a destra i contatti. Testi e link in src/data/profile.js.
-// onOpen: apre la scheda "About me"
+// In alto nella Home, sopra il fiore: a sinistra il nome e una riga su di me (cliccando si apre
+// la scheda "About me", lo dice la freccia), a destra i contatti, raccolti in un pannello di
+// vetro alto quanto la scheda del nome. Testi e link in src/data/profile.js (sugli schermi
+// stretti la riga corta). onOpen: apre la scheda "About me"
 function Profile({ profile, onOpen }) {
   return (
     <header className="profile">
       <button type="button" className="profile__card" onClick={onOpen} aria-haspopup="dialog">
-        <span className="profile__name">{profile.name}</span>
-        <span className="profile__tagline">{profile.tagline}</span>
+        <span className="profile__text">
+          <span className="profile__name">{profile.name}</span>
+          <span className="profile__tagline">
+            <span className="profile__tagline-long">{profile.tagline}</span>
+            <span className="profile__tagline-short" aria-hidden="true">
+              {profile.taglineShort}
+            </span>
+          </span>
+        </span>
+        <svg className="profile__more" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       <nav className="profile__links" aria-label="Contacts">
         {profile.links.map(link => (

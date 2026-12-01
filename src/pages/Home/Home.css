@@ -1,5 +1,5 @@
 .home {
-  /* Nero dello spazio: la galassia a puntini ci viene disegnata sopra */
+  /* Nero dello spazio: il fiore di particelle ci viene disegnato sopra */
   background: var(--bg);
   position: relative;
   flex: 1;
@@ -8,27 +8,18 @@
   padding: 48px 16px;
 }
 
-/* La cartella compare in dissolvenza quando è pronta (vedi Home.jsx) */
+/* La scena 3D (fiore e cartella) riempie la Home. Il dito trascina la telecamera e i progetti,
+   non la pagina */
 .home__scene {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transition: opacity 0.7s ease;
+  touch-action: none;
 }
 
-.home__scene--ready {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home__scene {
-    transition: none;
-  }
-}
-
-/* Fuori dallo schermo, ma raggiungibile col Tab: allora compare in basso */
+/* Fuori dallo schermo, ma raggiungibile col Tab: allora compare in basso, sopra il fiore */
 .home__list--a11y {
   position: absolute;
+  z-index: 2;
   left: 16px;
   right: 16px;
   bottom: 24px;

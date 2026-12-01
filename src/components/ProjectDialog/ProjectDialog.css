@@ -103,6 +103,28 @@
   gap: 10px;
 }
 
+/* Credito del modello 3D del fiore, in fondo alla scheda "About me": piccolo e discreto */
+.project-dialog__credit {
+  margin: 22px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: rgba(244, 244, 245, 0.38);
+}
+
+.project-dialog__credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(244, 244, 245, 0.2);
+  text-underline-offset: 2px;
+}
+
+.project-dialog__credit a:hover,
+.project-dialog__credit a:focus-visible {
+  color: rgba(244, 244, 245, 0.75);
+}
+
 .project-dialog__link {
   display: inline-flex;
   align-items: center;

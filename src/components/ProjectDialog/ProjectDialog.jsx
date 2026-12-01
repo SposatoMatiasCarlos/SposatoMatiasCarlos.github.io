@@ -18,7 +18,8 @@ function CardLink({ href, primary, children }) {
 
 // Scheda di un progetto: titolo, descrizione, tecnologie e link.
 // Serve anche per la scheda "About me" (vedi data/profile.js), che al posto di repo e page ha
-// links: [{ label, href }], il primo in evidenza, e tagsLabel come nome della lista di tag.
+// links: [{ label, href }], il primo in evidenza, e tagsLabel come nome della lista di tag; in
+// fondo, piccolo, il credito del modello 3D del fiore (credit: { title, author, url, license }).
 // È un <dialog> nativo: tiene il focus dentro e si chiude con Esc, col × o cliccando fuori.
 // onOpenPage(page): apre la pagina interna del progetto (la sua GitHub Page), se ce l'ha.
 function ProjectDialog({ project, onClose, onOpenPage }) {
@@ -89,6 +90,15 @@ function ProjectDialog({ project, onClose, onOpenPage }) {
               </>
             )}
           </div>
+          {project.credit && (
+            <p className="project-dialog__credit">
+              Flower:{' '}
+              <a href={project.credit.url} target="_blank" rel="noopener noreferrer">
+                “{project.credit.title}” by {project.credit.author}
+              </a>
+              , {project.credit.license}
+            </p>
+          )}
         </article>
       )}
     </dialog>
