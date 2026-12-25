@@ -15,7 +15,7 @@
 // Il file, scompattato: uint32 lunghezza dell'intestazione, intestazione JSON (con l'elenco dei
 // dati, in ordine: name, type, components, count), poi i dati. Per ogni componente ci sono le
 // differenze tra un valore e quello prima; quelle a 16 bit prima i byte alti e poi i bassi.
-// Lo legge src/three/flower/flowerData.js.
+// Lo legge src/three/flower/unpack.js.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';

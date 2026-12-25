@@ -10,7 +10,8 @@
 // views: da dove si guarda la galassia, il bocciolo e il fiore aperto (vedi view.js). Senza target
 // si guarda il centro del bocciolo
 // folder: la cartella, rivolta verso di noi, larga size: da from, il cuore del fiore, salgono i
-// punti che la compongono in to · late: di quanto aspettano (secondi), se il fiore ci mette di più
+// punti che la compongono in to · late: di quanto aspettano (secondi), se il fiore ci mette di più ·
+// fan: sopra di lei c'è solo cielo, e sui telefoni i progetti salgono lì a ventaglio
 // ring: l'orbita dei progetti attorno al fiore: centro, raggio e di quanto è inclinata, in gradi
 const base = import.meta.env.BASE_URL;
 
@@ -24,7 +25,7 @@ export const flowers = {
       bud: { az: 0.55, el: 0.4, dist: 5.6 },
       open: { az: 0.3, el: 0.72, dist: 5.4, target: [0, 0.15, 0] },
     },
-    folder: { size: 0.34, from: [0.031, 0.15, 0.009], to: [0.031, 0.72, 0.009], late: 0.3 },
+    folder: { size: 0.34, from: [0.031, 0.15, 0.009], to: [0.031, 0.72, 0.009], late: 0.3, fan: true },
     ring: { radius: 1.5, center: [0.03, 0.45, 0.01], tilt: -6 },
     credit: { title: 'Rose', author: 'Heliona', url: 'https://sketchfab.com/3d-models/6281bf3703584323bb4d8326f1f1b59d', license: 'CC BY 4.0' },
   },

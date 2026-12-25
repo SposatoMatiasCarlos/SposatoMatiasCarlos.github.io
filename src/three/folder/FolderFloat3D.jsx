@@ -6,17 +6,20 @@ import { TEXT } from './font.js';
 import { spring } from './motion.js';
 import Note, { DRAG_FROM } from './Note.jsx';
 import { ANGLE, CENTER, COLORS, createFolder, GAP, LABEL, PAPER } from './parts.js';
+import { fanSize } from './seats.js';
 
 // La cartella dei progetti nel cuore del fiore (versione 3D di "Folder Float",
 // reactbits.dev/micro/folder-float). Si apre e si chiude con un clic o un tap: aperta ne escono i
-// progetti (Note.jsx), che girano in tondo attorno al fiore. Sotto il puntatore l'orbita rallenta
-// fino a fermarsi; un progetto si può prendere e trascinare nello spazio, e un clic senza trascinare
-// apre la sua scheda. Un clic nel vuoto o sulla cartella la richiude.
+// progetti (Note.jsx), che girano in tondo attorno al fiore, o sui telefoni salgono in colonna sopra
+// di lei (seats.js). Sotto il puntatore l'orbita rallenta fino a fermarsi; un progetto si può prendere
+// e trascinare nello spazio, e un clic senza trascinare apre la sua scheda. Un clic nel vuoto o sulla
+// cartella la richiude.
 // Mentre il fiore si apre la cartella si compone da un vortice di punti che sale dal suo cuore
 // (gather.js). Se nessuno la apre, dopo qualche secondo accenna ad aprirsi, una volta (HINT).
 // Dove sta e quanto si è composta lo decide il fiore (place, vedi place.js).
 
 const PERIOD = 60; // secondi per un giro dell'orbita dei progetti
+const SWAY = [0.013, 0.8]; // il ventaglio ondeggia appena, tutto insieme: quanto (radianti), quanto in fretta
 
 // Le luci della cartella e dei progetti. Girano con la telecamera: loro sono sempre rivolti verso di
 // noi, e così restano illuminati allo stesso modo da qualunque lato si guardi il fiore
@@ -49,12 +52,20 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
   const labelText = useRef();
   const lights = useRef([]);
   // Quello che leggono i progetti (vedi Note.jsx)
-  const stage = useRef({ open: false, since: 0, angle: 0, held: null });
+  const stage = useRef({ open: false, since: 0, angle: 0, fan: 0, sway: 0, held: null });
   const motion = useRef({ flap: { x: ANGLE.rest, v: 0 }, paper: { x: PAPER.rest, v: 0 }, over: { x: 0, v: 0 }, speed: 0, seen: 0, time: 0 });
+
+  // Le scritte pronte, la sua e quelle dei progetti: il fiore le aspetta per partire (vedi place.js)
+  const written = useRef(new Set());
+  const onWritten = text => {
+    written.current.add(text);
+    if (written.current.size > items.length) place.current.written();
+  };
 
   // Il cursore: sopra la cartella o un progetto
   const [overFolder, setOverFolder] = useState(false);
   const [overNote, setOverNote] = useState(null);
+  const [dragged, setDragged] = useState(null); // il progetto che si sta trascinando (col dito il puntatore può perderlo)
   const onHover = (id, on) => setOverNote(now => (on ? id : now === id ? null : now));
   useCursor(overFolder || overNote !== null);
 
@@ -88,6 +99,7 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
       if (ev.pointerId !== pointer) return;
       if (!held.moved && Math.hypot(ev.clientX - clientX, ev.clientY - clientY) < DRAG_FROM) return;
       held.moved = true;
+      setDragged(id);
       document.body.classList.add('grabbing');
       const rect = gl.domElement.getBoundingClientRect();
       ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((ev.clientY - rect.top) / rect.height) * 2);
@@ -103,6 +115,7 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
       window.removeEventListener('pointercancel', up);
       document.body.classList.remove('grabbing');
       if (held.moved) setOverNote(null); // torna al suo posto, e il puntatore resta qui
+      setDragged(null);
       if (stage.current.held === held) stage.current.held = null;
       place.current.tell({ grabbing: false });
       release.current = null;
@@ -112,7 +125,7 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
     window.addEventListener('pointercancel', up);
   };
 
-  useFrame(({ pointer }, delta) => {
+  useFrame(({ pointer, size }, delta) => {
     const dt = Math.min(delta, 0.05);
     const m = motion.current;
     const s = stage.current;
@@ -124,6 +137,8 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
     const turning = s.open && !still && overNote === null && !s.held;
     m.speed = damp(m.speed, turning ? (Math.PI * 2) / PERIOD : 0, 2.5, dt);
     s.angle += m.speed * dt;
+    s.fan = pl.fan ? fanSize(pl, items.length, camera, size) : 0;
+    s.sway = SWAY[0] * Math.sin(m.time * SWAY[1]);
 
     // L'accenno: solo se nessuno l'ha ancora trovata
     let hint = false;
@@ -207,6 +222,7 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
               <Text
                 {...TEXT}
                 ref={labelText}
+                onSync={onWritten}
                 position={[0, LABEL.y, LABEL.z]}
                 fontSize={LABEL.size}
                 color={COLORS.label}
@@ -233,7 +249,8 @@ function FolderFloat3D({ items, label = 'projects', place, onSelect }) {
           place={place}
           stage={stage}
           still={still}
-          hovered={overNote === item.id}
+          hovered={overNote === item.id || dragged === item.id}
+          onWritten={onWritten}
           onHover={onHover}
           onGrab={grab}
           onSelect={onSelect}

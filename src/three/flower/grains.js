@@ -3,7 +3,7 @@
 // petali mentre si aprono. All'inizio ogni grano è una stella di una galassia (star, vedi sotto) e
 // poi va al suo posto (vedi GRAINS_VERT in shaders.js).
 // Sono in ordine casuale: i primi N sono un fiore intero, solo meno fitto.
-// Si calcolano in un worker, così la pagina non si ferma (loadGrains in flowerData.js).
+// Si calcolano in un worker, così la pagina non si ferma (loadFlower in flowerData.js).
 
 export const GALAXY_RADIUS = 1.3; // dove finisce il disco, in raggi della galassia
 // I suoi due bracci: quanto si avvolgono, e di quanto li precede la polvere (radianti). Gli stessi per
@@ -28,7 +28,7 @@ export function seeded(seed) {
   };
 }
 
-// flower: i suoi dati, da loadFlower · petals: quante parti, le prime, sono petali · count: quanti grani
+// flower: i suoi dati, da unpack.js · petals: quante parti, le prime, sono petali · count: quanti grani
 export function makeGrains({ header, index, param, part, ...shapes }, petals, count) {
   const random = seeded(20261201);
   const orders = header.rig === 'petals' ? ORDER_ROSE : ORDER;

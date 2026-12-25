@@ -1,17 +1,17 @@
 import { useLayoutEffect, useState } from 'react';
+import ErrorBoundary from '../../components/ErrorBoundary/ErrorBoundary.jsx';
 import Profile from '../../components/Profile/Profile.jsx';
 import ProjectDialog from '../../components/ProjectDialog/ProjectDialog.jsx';
 import { flowerName, flowers } from '../../data/flowers.js';
 import { about, profile } from '../../data/profile.js';
 import { projects as allProjects } from '../../data/projects.js';
-import { loadGalaxy, loadGrains, loadSky } from '../../three/flower/flowerData.js';
-import { FOLDER_FONT } from '../../three/folder/font.js';
+import { loadFlower, loadGalaxy, loadSky } from '../../three/flower/flowerData.js';
 import './Home.css';
 
-// Il fiore (e i suoi grani), il cielo, la galassia e il font delle scritte della cartella cominciano a
-// scaricarsi subito, mentre arriva three.js: quando servono sono già pronti
+// Il fiore (e i suoi grani), il cielo e la galassia cominciano a scaricarsi subito, mentre arriva
+// three.js: quando servono sono già pronti
 const flower = flowers[flowerName];
-for (const loading of [loadGrains(flower), loadSky(), loadGalaxy(), fetch(FOLDER_FONT)]) loading.catch(() => {});
+for (const loading of [loadFlower(flower), loadSky(), loadGalaxy()]) loading.catch(() => {});
 
 // I progetti della Home: quelli in evidenza (vedi projects.js)
 const projects = allProjects.filter(p => p.featured);
@@ -49,17 +49,17 @@ function Home({ setPage }) {
   };
 
   // La scena 3D. Si monta quando il suo file è arrivato, solo senza schede aperte (così dietro
-  // una scheda non si inceppa niente). Se il file non arriva resta la lista dei progetti, a vista
+  // una scheda non si inceppa niente). Se il file o il fiore non arrivano, o il browser non ha il 3D,
+  // al suo posto c'è la lista dei progetti
   const [HomeScene, setHomeScene] = useState(null);
   const [sceneFailed, setSceneFailed] = useState(false);
   // (Non useEffect: tornando da un progetto React lo rimanda a quando la dissolvenza tra le pagine è
   // finita, e il fiore si farebbe aspettare)
   useLayoutEffect(() => {
     let alive = true;
-    sceneModule.then(
-      module => alive && setHomeScene(() => module.default),
-      () => alive && setSceneFailed(true),
-    );
+    const failed = () => alive && setSceneFailed(true);
+    sceneModule.then(module => alive && setHomeScene(() => module.default), failed);
+    loadFlower(flower).catch(failed);
     return () => {
       alive = false;
     };
@@ -70,11 +70,13 @@ function Home({ setPage }) {
   return (
     <main className="home">
       {/* Il fiore di particelle e la cartella: per cambiare il fiore vedi src/data/flowers.js */}
-      {mounted && (
-        <HomeScene projects={projects} flower={flower} paused={dialogOpen} onSelect={setProject} />
+      {mounted && !sceneFailed && (
+        <ErrorBoundary onError={() => setSceneFailed(true)}>
+          <HomeScene projects={projects} flower={flower} paused={dialogOpen} onSelect={setProject} />
+        </ErrorBoundary>
       )}
       {/* Per tastiera e screen reader: nascosta finché non riceve il focus (a vista se la
-          scena 3D non si è potuta caricare) */}
+          scena 3D non c'è) */}
       <ProjectList onSelect={setProject} className={sceneFailed ? '' : 'home__list--a11y'} />
       {/* Nome e contatti in alto: testi e link in src/data/profile.js */}
       <Profile profile={profile} onOpen={() => setProject(aboutCard)} />

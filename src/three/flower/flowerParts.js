@@ -118,7 +118,8 @@ export function createPose(data, uniforms, gl) {
 
 // 2. La superficie. Ogni petalo ha due facce, una per lato: di ognuna si disegna solo il davanti, se
 // no, sottili come sono, si contenderebbero la profondità. Sta un filo indietro, così i grani che ci
-// stanno sopra si vedono. forming(true): si sta formando, ed è trasparente (la rosa, vedi SHAPE_FRAG)
+// stanno sopra si vedono. forming(true): si sta formando, ed è trasparente (la rosa, vedi SHAPE_FRAG);
+// poi non lo è più, e la scheda grafica disegna solo i petali che si vedono
 export function createPetals(data, uniforms) {
   const defines = definesOf(data);
   const geometry = new THREE.BufferGeometry();
@@ -133,21 +134,26 @@ export function createPetals(data, uniforms) {
     mesh.renderOrder = order;
     return mesh;
   };
-  const surface = new THREE.ShaderMaterial({ ...options, fragmentShader: PETALS_FRAG, transparent: Boolean(defines.PETALS) });
-  const shape = defines.PETALS && new THREE.ShaderMaterial({ ...options, fragmentShader: SHAPE_FRAG, transparent: true, colorWrite: false });
+  const solid = layer(new THREE.ShaderMaterial({ ...options, fragmentShader: PETALS_FRAG }), -1);
+  const veil = defines.PETALS
+    ? [
+        layer(new THREE.ShaderMaterial({ ...options, fragmentShader: SHAPE_FRAG, transparent: true, colorWrite: false }), -2),
+        layer(new THREE.ShaderMaterial({ ...options, fragmentShader: PETALS_FRAG, transparent: true }), -1),
+      ]
+    : [];
   const group = new THREE.Group();
-  group.add(layer(surface, -1));
-  if (shape) group.add(layer(shape, -2));
+  group.add(solid, ...veil);
   return {
     object: group,
     forming(is) {
-      if (shape) group.children[1].visible = is;
+      solid.visible = !is;
+      veil.forEach(mesh => (mesh.visible = is));
     },
-    dispose: () => [geometry, surface, shape].forEach(x => x && x.dispose()),
+    dispose: () => [geometry, solid.material, ...veil.map(mesh => mesh.material)].forEach(x => x.dispose()),
   };
 }
 
-// 3. I grani (grains: da loadGrains). show ne disegna solo una parte (0-1), sparsa ovunque. forming(true):
+// 3. I grani (dust, da loadFlower). show ne disegna solo una parte (0-1), sparsa ovunque. forming(true):
 // il fiore si sta formando, e si disegnano anche dietro di lui (la rosa, vedi uBehind in shaders.js)
 export function createGrains(data, { count, tri, bary, rnd, star }, uniforms) {
   const defines = definesOf(data);
@@ -189,7 +195,7 @@ export function createGrains(data, { count, tri, bary, rnd, star }, uniforms) {
 }
 
 // La luce diffusa della galassia (picture: la sua immagine): anelli che si avvolgono con le stelle
-// (arrival, da loadGrains: quando parte ogni anello, dal centro)
+// (arrival, da loadFlower: quando parte ogni anello, dal centro)
 export function createDisc(data, { arrival }, uniforms, picture) {
   const rings = arrival.length - 1;
   const around = 96;

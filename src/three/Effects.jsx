@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { pace } from './pace.js';
+import { photoTarget } from './warmUp.js';
 
 // La "fotografia" della scena. Invece di disegnarla subito sullo schermo la si disegna in una
 // texture con la luce vera (può superare il bianco), e poi:
@@ -9,6 +11,8 @@ import * as THREE from 'three';
 // - il bianco oltre il massimo si comprime piano invece di tagliarsi, senza toccare gli altri colori
 // - i bordi dello schermo sono appena più scuri, e un'ombra di rumore fisso toglie gli scalini dai
 //   neri sfumati
+// Se la scheda grafica non ce la fa la fotografia è più piccola dello schermo (vedi pace.js), e alla
+// fine si ingrandisce.
 //
 // Da mettere dentro <Scene>. bloom: quanto alone · vignette: quanto scurire i bordi (0-1)
 
@@ -116,6 +120,7 @@ function createEffects() {
   scene.add(quad);
   const camera = new THREE.Camera();
   const size = new THREE.Vector2();
+  const last = new THREE.Vector2();
   let source = null;
   let halos = [];
 
@@ -123,14 +128,20 @@ function createEffects() {
     source?.dispose();
     halos.forEach(h => h.dispose());
   };
-  const resize = (gl, w, h) => {
-    free();
-    const options = { type: THREE.HalfFloatType, generateMipmaps: false };
-    // Con schermi enormi l'antialias costa più di quello che si vede
-    source = new THREE.WebGLRenderTarget(w, h, { ...options, samples: w * h > 5e6 ? 2 : Math.min(4, gl.capabilities.maxSamples) });
+  const resize = gl => {
+    gl.getDrawingBufferSize(size);
+    const [w, h] = [size.x, size.y].map(x => Math.max(1, Math.round(x * pace.share)));
+    if (source?.width !== w || source.height !== h) {
+      source?.dispose();
+      source = photoTarget(gl, w, h);
+    }
+    // Gli aloni restano in proporzione allo schermo: così sono sempre larghi uguale
+    if (size.equals(last)) return;
+    last.copy(size);
+    halos.forEach(halo => halo.dispose());
     halos = Array.from(
       { length: LEVELS },
-      (_, k) => new THREE.WebGLRenderTarget(Math.max(1, w >> (k + 1)), Math.max(1, h >> (k + 1)), { ...options, depthBuffer: false }),
+      (_, k) => new THREE.WebGLRenderTarget(Math.max(1, size.x >> (k + 1)), Math.max(1, size.y >> (k + 1)), { type: THREE.HalfFloatType, depthBuffer: false }),
     );
   };
   const draw = (gl, material, target) => {
@@ -141,8 +152,7 @@ function createEffects() {
 
   return {
     render(gl, world, eye, { bloom, vignette }) {
-      gl.getDrawingBufferSize(size);
-      if (!source || source.width !== size.x || source.height !== size.y) resize(gl, size.x, size.y);
+      resize(gl);
       gl.setRenderTarget(source);
       gl.clear();
       gl.render(world, eye);

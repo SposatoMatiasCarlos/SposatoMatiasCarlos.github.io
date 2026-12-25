@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { density, keepPace, pace } from '../pace.js';
 import { warmUp } from '../warmUp.js';
 import { blooming, CORE, FORMING, spin } from './arrival.js';
-import { GRAINS, loadFlower, loadGalaxy, loadGrains, loadSky } from './flowerData.js';
+import { GRAINS, loadFlower, loadGalaxy, loadSky } from './flowerData.js';
 import { createDisc, createGrains, createPetals, createPose, flowerUniforms, WAVES } from './flowerParts.js';
 import { createSkyLight, LIGHTS } from './light.js';
 import { createSky } from './sky.js';
@@ -20,6 +21,7 @@ import { createView, direction, FOV } from './view.js';
 // Tempi dell'arrivo, in secondi. Si accavallano: niente pause. form, bloom e GALAXY.turn sono
 // dell'ibisco: la rosa ha i suoi, in arrival.js
 const T = {
+  font: 1.5, // al massimo così si aspettano, per partire, le scritte della cartella
   reveal: 0.9, // la galassia compare
   form: [0.5, 3.2], // le stelle compongono il fiore
   bloom: 2.5, // i petali cominciano ad aprirsi, dai più esterni (vedi OPENING in flowerParts.js)
@@ -35,10 +37,10 @@ const T = {
   back: 1.3,
 };
 const GALAXY = { size: 3, turn: 0.1 }; // raggio, in raggi del bocciolo; quanto gira (radianti al secondo)
-// Se la scheda grafica non ce la fa (meno di slow fotogrammi al secondo) si disegnano meno pixel e
-// meno grani. Si decide una volta sola, sui primi fotogrammi, mentre la galassia compare: cambiare
-// risoluzione più tardi si vedrebbe
-const PACE = { frames: 24, slow: 45, good: 60, least: 0.55, grains: 0.6 };
+// Se la scheda grafica non ce la fa si disegnano meno pixel (vedi pace.js) e, un po' alla volta, meno grani
+// (grains: che parte di loro). Lo si guarda fino al secondo watch: poi il fiore è fermo, e si vedrebbe
+const PACE = { watch: 8, grains: 0.6 };
+const LOWER = 0.07; // sui telefoni, di quanto si abbassa il fiore quando sopra la cartella salgono i progetti (altezze)
 const TINT = { amount: 0.62, speed: 1.25 }; // quanto i petali prendono il colore della cartella, e quanto in fretta (raggi del fiore al secondo)
 const WAVE_LIFE = 1.2; // secondi di un'onda di luce
 // La cartella sui petali attorno: la sua luce viola, e la sua ombra (quanto è scura)
@@ -48,9 +50,7 @@ const SHADE = 0.8;
 // quanto va e viene da sola (radianti)
 const LIGHT = { orbit: 0.55, pointer: 0.3, drift: 0.16 };
 
-// Da quando è stata caricata la pagina:
-let played = false; // l'arrivo si è già visto
-let reduced = null; // la scheda grafica non ce la fa: la risoluzione a cui si disegna (vedi PACE)
+let played = false; // l'arrivo si è già visto, da quando è stata caricata la pagina
 
 const { clamp, damp, lerp } = THREE.MathUtils;
 const ramp = ([a, b], x) => clamp((x - a) / (b - a), 0, 1);
@@ -76,7 +76,7 @@ function budOf({ header, rest, part, bone, matrices }, petals) {
   return { center: center.toArray(), radius: reach[Math.floor(reach.length * 0.95)] };
 }
 
-function createWorld(data, dust, pictures, flower, gl, onSlow) {
+function createWorld(data, dust, pictures, flower, gl) {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hover = window.matchMedia('(hover: hover)').matches;
   // Solo in sviluppo, per le prove dal browser: ?at=3 ferma l'arrivo al terzo secondo, e
@@ -122,8 +122,7 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
     uPixel: { value: 1 },
     uFocus: { value: 5 },
     uAperture: { value: 0 },
-    // Con meno grani (telefoni) ognuno brilla di più
-    uGain: { value: Math.min(1.5, Math.sqrt(GRAINS.wide / dust.count)) },
+    uGain: { value: 1 },
     uGrain: { value: 0 },
     uGalaxyCenter: { value: new THREE.Vector3(...pivot) },
     uGalaxySize: { value: bud.radius * GALAXY.size },
@@ -142,16 +141,12 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
   const group = new THREE.Group();
   group.add(sky.group, petals.object, grains.object);
   if (disc) group.add(disc.object);
-  const lighten = () => {
-    grains.show(PACE.grains);
-    onSlow(reduced);
-  };
-  if (reduced) lighten();
 
   let warm = false; // la scheda grafica è pronta: la scena può comparire
   group.visible = false;
-  const prepare = async (scene, camera) => {
-    await warmUp(gl, scene, camera, pose.prepare);
+  const prepare = async (scene, camera, written) => {
+    const enough = new Promise(resolve => setTimeout(resolve, T.font * 1000));
+    await warmUp(gl, scene, camera, pose, Promise.race([written, enough]));
     warm = group.visible = true;
   };
   let preparing = null;
@@ -162,11 +157,12 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
   let width = 0;
   let height = 0;
   let glow = 0;
+  let lower = 0;
   let folderOpen = null;
   let tintAt = -Infinity;
   let waves = [];
   let breath = 0;
-  let pace = frozen || reduced ? null : []; // quanto sono durati i primi fotogrammi (null: si è già deciso)
+  let crowd = null; // che parte dei grani si disegna
   const lean = new THREE.Vector2();
   const last = new THREE.Vector2();
   const color = new THREE.Color();
@@ -193,10 +189,12 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
   // L'orbita dove girano i progetti. Se c'è spazio di lato gira attorno al fiore: ferma nel mondo,
   // orizzontale ma col retro più in basso di ring.tilt (gradi: così sembra più piatta e ci sta meglio
   // sullo schermo). Sugli schermi stretti finirebbe dentro i petali: allora sta in piedi davanti al
-  // fiore, rivolta verso di noi, stretta e alta come lo schermo
+  // fiore, rivolta verso di noi, stretta e alta come lo schermo. O, se sopra la cartella c'è solo
+  // cielo (folder.fan), i progetti salgono lì a ventaglio
   function placeRing(place, camera) {
     const { ring } = place;
     place.narrow = width / height < 1.15 ? 1 : 0;
+    place.fan = place.narrow === 1 && Boolean(flower.folder.fan);
     if (place.narrow) {
       camera.matrixWorld.extractBasis(right, up, toward);
       ring.center.copy(view.target).addScaledVector(toward, 1.25).addScaledVector(up, 0.12);
@@ -241,28 +239,23 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
     });
   }
 
-  function keepPace(delta) {
-    if (pace.push(delta) < PACE.frames) return;
-    const usual = pace.sort((a, b) => a - b)[PACE.frames >> 1];
-    pace = null;
-    if (usual * PACE.slow < 1) return;
-    reduced = gl.getPixelRatio() * Math.max(PACE.least, Math.sqrt(1 / (usual * PACE.good)));
-    lighten();
-  }
-
   function update({ camera, size, scene, pointer: mouse }, delta, place) {
-    preparing ??= prepare(scene, camera).catch(error => console.error(error));
+    preparing ??= prepare(scene, camera, place.ready).catch(error => console.error(error));
     if (!warm) return;
-    if (pace) keepPace(delta);
+    if (!frozen && clock < PACE.watch) keepPace(delta);
     const dt = Math.min(delta, 0.05);
     if (size.width !== width || size.height !== height) {
       ({ width, height } = size);
       view.resize(camera, width, height);
     }
     const pointer = hover ? mouse : null;
-    const dpr = gl.getPixelRatio();
-    u.uScale.value = (height * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
-    u.uPixel.value = dpr;
+    const pixel = density(gl);
+    u.uScale.value = (height * pixel) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+    u.uPixel.value = pixel;
+    const share = pace.share < 1 ? PACE.grains : 1;
+    crowd = damp(crowd ?? share, share, 3, dt);
+    grains.show(crowd);
+    u.uGain.value = Math.min(1.5, Math.sqrt(GRAINS.wide / (dust.count * crowd))); // meno sono, più brillano
 
     time += still ? 0 : dt;
     clock = frozen ? debug.at : clock + dt;
@@ -286,6 +279,9 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
     u.uGalaxyTurn.value = GALAXY.turn * Math.min(clock, 8);
     u.uGrain.value = still ? 0 : smooth([0, 3], time - openedAt);
 
+    const down = place.fan && place.open ? LOWER : 0;
+    lower = still ? down : damp(lower, down, 5, dt);
+    view.lower(camera, lower);
     view.update(camera, smooth([0, T.camera], t), opened ? pointer : null, dt);
     const focus = camera.position.distanceTo(view.target);
     u.uFocus.value = focus;
@@ -328,7 +324,7 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
       petals.object.visible = t > FORMING[0];
     }
     pose.render();
-    sky.update(reveal, reveal * lerp(0.12, 1, smooth(T.nebula, t)), dpr);
+    sky.update(reveal, reveal * lerp(0.12, 1, smooth(T.nebula, t)), pixel);
   }
 
   return {
@@ -342,19 +338,18 @@ function createWorld(data, dust, pictures, flower, gl, onSlow) {
 }
 
 // flower: la configurazione (src/data/flowers.js) · place: ref con createPlace(), quello che il
-// fiore e la cartella si dicono (place.js) · onSlow(dpr): la scheda grafica non ce la fa, meglio
-// disegnare a questa risoluzione
-function FlowerWorld({ flower, place, onSlow }) {
+// fiore e la cartella si dicono (place.js)
+function FlowerWorld({ flower, place }) {
   const gl = useThree(s => s.gl);
   const [world, setWorld] = useState(null);
   useEffect(() => {
     let made = null;
     let alive = true;
     // (senza una delle immagini la scena si vede lo stesso)
-    Promise.all([loadFlower(flower), loadGrains(flower), loadSky().catch(() => null), loadGalaxy().catch(() => null)]).then(
-      ([data, dust, sky, galaxy]) => {
+    Promise.all([loadFlower(flower), loadSky().catch(() => null), loadGalaxy().catch(() => null)]).then(
+      ([{ data, dust }, sky, galaxy]) => {
         if (!alive) return;
-        made = createWorld(data, dust, { sky, galaxy }, flower, gl, onSlow);
+        made = createWorld(data, dust, { sky, galaxy }, flower, gl);
         setWorld(made);
       },
       error => console.error(error),
@@ -364,7 +359,7 @@ function FlowerWorld({ flower, place, onSlow }) {
       setWorld(null);
       made?.dispose();
     };
-  }, [flower, gl, onSlow]);
+  }, [flower, gl]);
   useEffect(() => world?.listen(gl.domElement, place.current), [world, gl, place]);
   useFrame((state, delta) => world?.update(state, delta, place.current));
   return world && <primitive object={world.group} />;

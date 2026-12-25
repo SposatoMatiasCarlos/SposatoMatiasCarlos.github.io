@@ -31,6 +31,7 @@ export function createView(views, still) {
   const ahead = new Vector3(0, 0, 1);
   let farther = 1;
   let height = 1;
+  let lowered = 0;
 
   // c: 0 galassia, 0.5 bocciolo, 1 fiore aperto
   function follow(c) {
@@ -56,7 +57,15 @@ export function createView(views, still) {
       camera.fov = FOV;
       camera.near = 0.1;
       camera.far = 120;
-      camera.setViewOffset(w, h, 0, -h * COMPOSE, w, h);
+      camera.setViewOffset(w, h, 0, -h * (COMPOSE + lowered), w, h);
+      camera.updateProjectionMatrix();
+    },
+
+    // Abbassa il fiore sullo schermo, per fare posto sopra (in altezze)
+    lower(camera, amount) {
+      if (Math.abs(amount - lowered) < 1e-5) return;
+      lowered = amount;
+      camera.view.offsetY = -height * (COMPOSE + lowered);
       camera.updateProjectionMatrix();
     },
 

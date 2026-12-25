@@ -16,7 +16,6 @@ const STARS = 11000;
 // Dove cade nell'immagine una direzione del cielo: longitudine e latitudine attorno a dove guarda la
 // telecamera sul fiore aperto, più fitte lì
 const SKY_UV = /* glsl */ `
-uniform sampler2D uSky;
 uniform mat3 uFrame; // dal mondo a destra, alto, avanti
 vec2 skyUv(vec3 d) {
   vec3 l = uFrame * d;
@@ -36,6 +35,7 @@ void main() {
 `;
 const BACK_FRAG = /* glsl */ `
 ${SKY_UV}
+uniform sampler2D uSky;
 uniform float uNebula;
 varying vec3 vDirection;
 void main() {
@@ -46,6 +46,7 @@ void main() {
 
 const STARS_VERT = /* glsl */ `
 ${SKY_UV}
+uniform sampler2D uDust;
 attribute vec4 aStar; // colore e luce
 uniform float uReveal;
 uniform float uPixel;
@@ -55,7 +56,7 @@ void main() {
   // Le più luminose sembrano appena più grandi; nessuna è più piccola di un punto intero
   float size = 1.5 + 1.1 * smoothstep(0.25, 2.5, aStar.w);
   gl_PointSize = size * uPixel;
-  float dust = texture2D(uSky, skyUv(normalize(position))).a;
+  float dust = texture2D(uDust, skyUv(normalize(position))).r;
   vColor = aStar.rgb * aStar.w * dust * uReveal * 2.2 / (size * size);
 }
 `;
@@ -101,14 +102,16 @@ function makeStars({ right, up, look }) {
   return geometry;
 }
 
-// look: dove guarda la telecamera sul fiore aperto · bitmap: l'immagine, da loadSky (flowerData.js);
-// senza, solo le stelle
-export function createSky(look, bitmap) {
+// look: dove guarda la telecamera sul fiore aperto · pictures: le immagini della luce e della polvere,
+// da loadSky (flowerData.js); senza, solo le stelle
+export function createSky(look, pictures) {
   const right = new THREE.Vector3().crossVectors(look, THREE.Object3D.DEFAULT_UP).normalize();
   const up = new THREE.Vector3().crossVectors(right, look);
-  const texture = pictureTexture(bitmap, { wrapS: THREE.RepeatWrapping });
+  const light = pictureTexture(pictures?.light, { wrapS: THREE.RepeatWrapping });
+  const dust = pictureTexture(pictures?.dust, { wrapS: THREE.RepeatWrapping }, 255);
   const uniforms = {
-    uSky: { value: texture },
+    uSky: { value: light },
+    uDust: { value: dust },
     uFrame: { value: new THREE.Matrix3().set(right.x, right.y, right.z, up.x, up.y, up.z, look.x, look.y, look.z) },
     uReveal: { value: 0 },
     uNebula: { value: 0 },
@@ -139,7 +142,7 @@ export function createSky(look, bitmap) {
       uniforms.uPixel.value = pixel;
     },
     dispose() {
-      texture.dispose();
+      [light, dust].forEach(t => t.dispose());
       [back, stars].forEach(o => (o.geometry.dispose(), o.material.dispose()));
     },
   };

@@ -1,4 +1,5 @@
 import { BoxGeometry, MathUtils, Matrix4, MeshStandardMaterial } from 'three';
+import { density } from '../pace.js';
 import { createGather, createGrain } from './gather.js';
 import { folderBack, roundedRect } from './shapes.js';
 
@@ -77,7 +78,7 @@ export function createFolder(gl) {
       u.uSpread.value = POINTS.spread / place.scale;
       u.uGather.value = place.gather;
       u.uSolid.value = place.solid;
-      u.uPixel.value = gl.getPixelRatio();
+      u.uPixel.value = density(gl);
     },
 
     dispose() {

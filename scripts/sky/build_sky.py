@@ -1,13 +1,15 @@
-"""Prepara il cielo della Home: la nebulosa viola con la Via Lattea (public/sky.webp) e la luce
-diffusa della galassia da cui nasce il fiore (public/galaxy.webp).
+"""Prepara il cielo della Home: la nebulosa viola con la Via Lattea (public/sky.webp), quanta luce
+delle stelle passa attraverso la sua polvere (public/dust.webp) e la luce diffusa della galassia da
+cui nasce il fiore (public/galaxy.webp).
 
     python scripts/sky/build_sky.py            calcola tutto (qualche minuto) e salva le immagini
     python scripts/sky/build_sky.py --encode   salva solo le immagini, dai pixel già calcolati
 
 I pixel li calcolano bake_sky.mjs e bake_galaxy.mjs (Node), qui diventano immagini leggere: tengono
-la radice della luce, così gli scuri hanno più livelli e le sfumature non fanno scalini. Nel cielo
-l'alfa dice quanta luce delle stelle passa attraverso la polvere. Le leggono sky.js e createDisc
-(flowerParts.js) in src/three/flower. Servono Node, numpy e Pillow.
+la radice della luce, così gli scuri hanno più livelli e le sfumature non fanno scalini. Nessuna usa
+la trasparenza per tenerci altro: Safari moltiplica i colori per l'alfa e poi li divide, e dove è
+bassa si rovinano. Le leggono sky.js e createDisc (flowerParts.js) in src/three/flower: quando ne
+cambia una va cambiata anche la sua versione, in flowerData.js. Servono Node, numpy e Pillow.
 """
 
 import json
@@ -48,8 +50,10 @@ def main():
 
     data, light = pixels('sky', 4)
     # I raggi partono sfalsati a caso: una sfocatura minima toglie la grana che resta
-    channels = [picture(light[..., k], 0.7) for k in range(3)] + [picture(data[..., 3], 0.7)]
-    save(Image.merge('RGBA', channels), 'sky', quality=74, alpha_quality=40, exact=True)
+    save(Image.merge('RGB', [picture(light[..., k], 0.7) for k in range(3)]), 'sky', quality=95)
+    # Ne legge un punto ogni stella: basta piccola
+    dust = picture(data[..., 3], 0.7)
+    save(dust.resize((dust.width // 4, dust.height // 4), Image.LANCZOS).convert('RGB'), 'dust', quality=60)
 
 
 if __name__ == '__main__':

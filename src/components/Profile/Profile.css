@@ -173,6 +173,15 @@
     gap: 8px;
   }
 
+  /* Dietro c'è solo il cielo, quasi nero: la sfocatura non si vede, e la scena sotto si muove sempre,
+     quindi il telefono la rifarebbe a ogni fotogramma. Basta un vetro più scuro */
+  .profile__card,
+  .profile__links {
+    background-color: rgba(14, 13, 19, 0.88);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   .profile__card {
     padding: 0 14px;
   }
