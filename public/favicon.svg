@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- La cartella della Home, di fronte: retro con la linguetta e fronte, negli stessi azzurri -->
-  <path fill="#3b8fd4" d="M8 55h48a4 4 0 0 0 4-4V18.2a4 4 0 0 0-4-4H32.3C29.1 14.2 29.1 8.6 25.1 8.6H8a4 4 0 0 0-4 4V51a4 4 0 0 0 4 4z" />
-  <rect x="4" y="23.5" width="56" height="31.5" rx="4" fill="#5aa9d4" />
+  <!-- La cartella della Home, di fronte: retro con la linguetta e fronte, negli stessi viola -->
+  <path fill="#7c4dff" d="M8 55h48a4 4 0 0 0 4-4V18.2a4 4 0 0 0-4-4H32.3C29.1 14.2 29.1 8.6 25.1 8.6H8a4 4 0 0 0-4 4V51a4 4 0 0 0 4 4z" />
+  <rect x="4" y="23.5" width="56" height="31.5" rx="4" fill="#a893f2" />
 </svg>

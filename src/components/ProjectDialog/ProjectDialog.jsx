@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './ProjectDialog.css';
 
 // Un link della scheda: quelli verso altri siti si aprono in una nuova scheda del browser, con ↗
@@ -22,19 +22,22 @@ function CardLink({ href, primary, children }) {
 // fondo, piccolo, il credito del modello 3D del fiore (credit: { title, author, url, license }).
 // È un <dialog> nativo: tiene il focus dentro e si chiude con Esc, col × o cliccando fuori.
 // onOpenPage(page): apre la pagina interna del progetto (la sua GitHub Page), se ce l'ha.
-function ProjectDialog({ project, onClose, onOpenPage }) {
+function ProjectDialog({ project: current, onClose, onOpenPage }) {
   const ref = useRef();
+  // Mentre si chiude mostra ancora l'ultimo progetto (la chiusura è animata, vedi il CSS)
+  const [project, setProject] = useState(current);
+  if (current && current !== project) setProject(current);
 
   useEffect(() => {
     const dialog = ref.current;
-    if (project && !dialog.open) {
+    if (current && !dialog.open) {
       dialog.showModal();
       // Il focus parte dalla scheda e non dalla ×, che altrimenti si accende appena aperta
       dialog.querySelector('.project-dialog__card').focus();
-    } else if (!project && dialog.open) {
+    } else if (!current && dialog.open) {
       dialog.close();
     }
-  }, [project]);
+  }, [current]);
 
   return (
     <dialog

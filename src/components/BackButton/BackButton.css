@@ -1,4 +1,4 @@
-/* Vetro scuro come la scheda dei progetti: si legge sia sopra pagine chiare che scure */
+/* Vetro scuro come gli altri pannelli: si legge sia sopra pagine chiare che scure */
 .back-button {
   position: fixed;
   left: 20px;
@@ -17,8 +17,8 @@
   background: var(--glass);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
+  border: 0;
+  border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
   cursor: pointer;
   transition:
@@ -43,7 +43,7 @@
 }
 
 .back-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-soft);
   outline-offset: 3px;
 }
 

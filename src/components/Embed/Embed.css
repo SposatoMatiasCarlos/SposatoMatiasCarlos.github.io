@@ -1,0 +1,19 @@
+.embed {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  /* Invisibile finché non è pronta (vedi Embed.jsx). Con 0 o con meno di così il browser non la
+     disegnerebbe affatto, e comincerebbe solo a dissolvenza partita */
+  opacity: 0.005;
+  transition: opacity 400ms ease;
+}
+
+.embed--shown {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed {
+    transition: none;
+  }
+}

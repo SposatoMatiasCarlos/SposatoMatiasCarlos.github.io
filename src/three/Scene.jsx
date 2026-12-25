@@ -1,25 +1,31 @@
 import { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { Preload } from '@react-three/drei';
 
 // Wrapper riutilizzabile per ogni scena 3D del sito.
-// - risoluzione fissa, quella dello schermo fino a 2x: la scena è leggera, e cambiarla mentre la
-//   pagina si carica (quando i fotogrammi sono pochi per forza) la sfocava e dava scatti
+// - risoluzione (dpr) fissa, quella dello schermo fino a 2x (e fino a PIXELS in tutto: su schermi
+//   enormi la differenza non si vede e la scheda grafica fatica). Per cambiarla va passata qui: a
+//   ogni ridisegno di <Canvas> quella impostata da dentro la scena si perde
 // - Suspense: i figli possono caricare modelli/texture con useGLTF, useTexture…
-// - Preload: compila subito i materiali di tutto, anche di quello ancora nascosto, così non
-//   si inceppa la prima volta che compare
 //
 // Uso:
 //   <Scene camera={{ position: [0, 0, 6] }}>
 //     <mesh>…</mesh>
 //   </Scene>
-function Scene({ children, camera = { position: [0, 0, 8], fov: 45 }, ...props }) {
+const PIXELS = 6e6;
+
+function Scene({ children, camera = { position: [0, 0, 8], fov: 45 }, dpr, ...props }) {
+  const most = Math.sqrt(PIXELS / (window.innerWidth * window.innerHeight));
   return (
-    <Canvas camera={camera} dpr={[1, 2]} {...props}>
-      <Suspense fallback={null}>
-        {children}
-        <Preload all />
-      </Suspense>
+    <Canvas
+      camera={camera}
+      dpr={dpr ?? [1, Math.max(1, Math.min(2, most))]}
+      onCreated={({ gl }) => {
+        // Controllare gli shader blocca la pagina finché non sono compilati: serve solo in sviluppo
+        gl.debug.checkShaderErrors = import.meta.env.DEV;
+      }}
+      {...props}
+    >
+      <Suspense fallback={null}>{children}</Suspense>
     </Canvas>
   );
 }

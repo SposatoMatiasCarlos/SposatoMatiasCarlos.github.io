@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { startTransition, Suspense, useState, ViewTransition } from 'react';
 import BackButton from './components/BackButton/BackButton.jsx';
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary.jsx';
 import Home from './pages/Home/Home.jsx';
@@ -6,7 +6,8 @@ import Bkch from './pages/Bkch/Bkch.jsx';
 import FcppLeases from './pages/FcppLeases/FcppLeases.jsx';
 
 function App() {
-  const [page, setPage] = useState('Home');
+  const [page, showPage] = useState('Home');
+  const setPage = next => startTransition(() => showPage(next)); // da una pagina all'altra in dissolvenza
 
   const renderPage = () => {
     switch (page) {
@@ -19,9 +20,15 @@ function App() {
 
   return (
     <>
-      {page !== 'Home' && <BackButton onClick={() => setPage('Home')} />}
+      {page !== 'Home' && (
+        <ViewTransition>
+          <BackButton onClick={() => setPage('Home')} />
+        </ViewTransition>
+      )}
       <ErrorBoundary resetKey={page}>
-        <Suspense fallback={null}>{renderPage()}</Suspense>
+        <Suspense fallback={null}>
+          <ViewTransition key={page}>{renderPage()}</ViewTransition>
+        </Suspense>
       </ErrorBoundary>
     </>
   );

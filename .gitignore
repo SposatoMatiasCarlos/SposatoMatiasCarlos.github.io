@@ -23,5 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Modelli 3D scaricati da scripts/flowers/build_flowers.py
-scripts/flowers/.cache
+# Modelli 3D scaricati e calcoli intermedi degli script che preparano fiori e cielo
+scripts/*/.cache
+__pycache__

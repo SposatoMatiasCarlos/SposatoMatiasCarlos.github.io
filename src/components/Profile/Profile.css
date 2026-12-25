@@ -1,14 +1,12 @@
 /* Fascia in alto nella Home, sopra il fiore e la cartella 3D. A sinistra la scheda del nome: un
-   pannello di vetro scuro dagli angoli appena smussati, con il nome, una riga su di me e una
-   freccia che dice che si apre. A destra i contatti, nello stesso pannello e della stessa
-   altezza, separati da un filo. Niente bordi:
-   il pannello si stacca dal cielo con il vetro e con un filo di luce sul lato alto. Sotto il
-   puntatore il vetro si schiarisce. La fascia lascia passare i clic (alla scena 3D), solo i suoi
-   pezzi li prendono. */
+   pannello di vetro con il nome, una riga su di me e una freccia che dice che si apre. A destra i
+   contatti, nello stesso pannello e della stessa altezza, separati da un filo. Sotto il puntatore
+   il vetro si schiarisce. La fascia lascia passare i clic (alla scena 3D), solo i suoi pezzi li
+   prendono. */
 .profile {
   --profile-size: 54px;
   --profile-pad: 6px;
-  --profile-radius: 11px;
+  --profile-radius: var(--radius);
   --profile-inner: calc(var(--profile-radius) - var(--profile-pad)); /* angoli concentrici */
   position: absolute;
   top: calc(20px + env(safe-area-inset-top));
@@ -27,15 +25,12 @@
   pointer-events: auto;
   height: var(--profile-size);
   box-sizing: border-box;
-  background-color: rgba(18, 17, 24, 0.6);
+  background-color: var(--glass);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border: 0;
   border-radius: var(--profile-radius);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 14px 36px -14px rgba(0, 0, 0, 0.8),
-    0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--glass-shadow);
 }
 
 .profile__card {
@@ -54,7 +49,7 @@
 }
 
 .profile__card:hover {
-  background-color: rgba(42, 37, 60, 0.72);
+  background-color: var(--glass-strong);
 }
 
 .profile__text {
@@ -163,7 +158,7 @@
 
 .profile__card:focus-visible,
 .profile__link:focus-visible {
-  outline: 2px solid #b39dff;
+  outline: 2px solid var(--accent-soft);
   outline-offset: 3px;
 }
 

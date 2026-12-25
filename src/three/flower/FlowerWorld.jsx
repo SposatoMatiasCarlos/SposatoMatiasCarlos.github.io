@@ -1,541 +1,373 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { loadFlower } from './flowerData.js';
-import { DEPTH_FRAG, DEPTH_VERT, FLOWER_FRAG, FLOWER_VERT, SKY_VERT } from './shaders.js';
-import { createNebula } from './nebula.js';
-import { makeSky } from './sky.js';
+import { warmUp } from '../warmUp.js';
+import { blooming, CORE, FORMING, spin } from './arrival.js';
+import { GRAINS, loadFlower, loadGalaxy, loadGrains, loadSky } from './flowerData.js';
+import { createDisc, createGrains, createPetals, createPose, flowerUniforms, WAVES } from './flowerParts.js';
+import { createSkyLight, LIGHTS } from './light.js';
+import { createSky } from './sky.js';
+import { createView, direction, FOV } from './view.js';
 
-// Il fiore di particelle nello spazio, dentro la scena 3D della Home (stessa telecamera e
-// stessa profondità della cartella: i petali la nascondono e lei nasconde i petali dietro).
-// Arrivati i dati, tutto in un unico movimento senza pause: una galassia gira, le sue stelle
-// vanno a spirale a comporre il bocciolo (form), che si apre (bloom) mentre le ultime arrivano;
-// intanto la telecamera scorre dalla galassia al bocciolo al fiore aperto. La cartella sta nel
-// cuore del fiore (place) e ne esce mentre i petali si aprono; i progetti girano su un'orbita
-// attorno al fiore (place.ring). A fiore aperto (onOpen) il fiore sta fermo e i suoi punti
-// respirano appena, ognuno per conto suo, e trascinando la telecamera gli gira attorno.
+// Il fiore nello spazio, dentro la scena 3D della Home (stessa telecamera e stessa profondità
+// della cartella: i petali davanti la coprono, e lei copre quelli dietro).
+// Arrivati i dati, tutto in un unico movimento senza pause: una galassia gira e si avvolge in un
+// bocciolo, che si apre; intanto la telecamera scorre dalla galassia al bocciolo al fiore aperto, e
+// dal cuore del fiore esce la cartella. Poi il fiore sta fermo: respirano appena i suoi grani di luce,
+// e la luce gli gira piano attorno.
 // Ricaricando la pagina l'arrivo si rivede; tornando alla Home da un progetto no (played).
 
-// Tempi dell'arrivo, in secondi
-// (la galassia si avvolge nel bocciolo mentre il bocciolo comincia già ad aprirsi: niente pause)
-const T = { reveal: 0.8, form: [0.4, 3.2], bloom: [2.4, 5.6], camera: 5.8, settle: 0.9 };
-const GALAXY = { far: 1.75, size: 3.0 }; // telecamera della galassia rispetto al bocciolo, raggio della galassia
-const PULSE_LIFE = 1.2; // secondi di un'onda di luce
-const TINT_SPEED = 1.3; // raggi del fiore al secondo del colore nuovo dei petali (come l'onda)
-const TINT = 0.6; // quanto i petali prendono il colore della cartella aperta
-const COMPOSE = 0.07; // quanto il fiore sta più in basso del centro dello schermo (in altezze)
-const ZONES = 16;
-const LIGHT = new THREE.Vector3(-0.5, 0.75, 0.45).normalize(); // dall'alto a sinistra, rispetto alla telecamera
-// Telecamera trascinata attorno al fiore: radianti per altezza dello schermo, altezze possibili
-// (radianti sopra l'orizzonte), quanto continua a girare lasciata (smorzamento al secondo)
-const ORBIT = { speed: 3.2, el: [0.2, 1.35], coast: 3.5 };
-// La cartella che si compone durante l'apertura (in parti della sua durata, T.bloom): quando
-// salgono i punti, quando diventa solida (dal basso, dietro di loro) e quando compare la scritta
-const FOLDER = { gather: [0.18, 0.8], solid: [0.58, 0.95], reveal: [0.9, 1] };
-const ramp = ([a, b], x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+// Tempi dell'arrivo, in secondi. Si accavallano: niente pause. form, bloom e GALAXY.turn sono
+// dell'ibisco: la rosa ha i suoi, in arrival.js
+const T = {
+  reveal: 0.9, // la galassia compare
+  form: [0.5, 3.2], // le stelle compongono il fiore
+  bloom: 2.5, // i petali cominciano ad aprirsi, dai più esterni (vedi OPENING in flowerParts.js)
+  nebula: [2.2, 5.6], // e dietro si accende la nebulosa, che davanti alla galassia disturberebbe
+  gather: [3.0, 4.9], // dal cuore salgono i punti della cartella
+  solid: [4.2, 5.3], // e dietro di loro lei diventa solida
+  open: 5.4, // da qui si può aprire la cartella e girare attorno al fiore
+  label: [5.2, 5.8], // la scritta della cartella
+  camera: 6,
+  // Senza arrivo, tornando alla Home da un progetto: in quanto compare la scena, e in quanto si
+  // compone la cartella
+  settle: 0.9,
+  back: 1.3,
+};
+const GALAXY = { size: 3, turn: 0.1 }; // raggio, in raggi del bocciolo; quanto gira (radianti al secondo)
+// Se la scheda grafica non ce la fa (meno di slow fotogrammi al secondo) si disegnano meno pixel e
+// meno grani. Si decide una volta sola, sui primi fotogrammi, mentre la galassia compare: cambiare
+// risoluzione più tardi si vedrebbe
+const PACE = { frames: 24, slow: 45, good: 60, least: 0.55, grains: 0.6 };
+const TINT = { amount: 0.62, speed: 1.25 }; // quanto i petali prendono il colore della cartella, e quanto in fretta (raggi del fiore al secondo)
+const WAVE_LIFE = 1.2; // secondi di un'onda di luce
+// La cartella sui petali attorno: la sua luce viola, e la sua ombra (quanto è scura)
+const GLOW = { closed: 0.06, open: 0.11 };
+const SHADE = 0.8;
+// Come si muove la luce: quanto segue la telecamera girata attorno al fiore, quanto il puntatore, e
+// quanto va e viene da sola (radianti)
+const LIGHT = { orbit: 0.55, pointer: 0.3, drift: 0.16 };
 
-let played = false; // l'arrivo si è già visto da quando è stata caricata la pagina
+// Da quando è stata caricata la pagina:
+let played = false; // l'arrivo si è già visto
+let reduced = null; // la scheda grafica non ce la fa: la risoluzione a cui si disegna (vedi PACE)
 
-const smoothstep = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+const { clamp, damp, lerp } = THREE.MathUtils;
+const ramp = ([a, b], x) => clamp((x - a) / (b - a), 0, 1);
+const smooth = (range, x) => {
+  const t = ramp(range, x);
   return t * t * (3 - 2 * t);
 };
-const lerp = (a, b, t) => a + (b - a) * t;
 
-function seeded(seed) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+// Centro e raggio del bocciolo, dai suoi petali
+function budOf({ header, rest, part, bone, matrices }, petals) {
+  const { min, size } = header.boxes.rest;
+  const at = i => {
+    const p = [0, 1, 2].map(k => min[k] + (size[k] * rest[i * 4 + k]) / 65535);
+    if (header.rig === 'petals') return new THREE.Vector3(...p);
+    // Mosso da ossa (l'ibisco): il bocciolo è il loro primo fotogramma, tre righe di 4 per osso
+    const moved = (b, r) => p.reduce((sum, x, k) => sum + x * matrices[(b * 3 + r) * 4 + k], matrices[(b * 3 + r) * 4 + 3]);
+    return new THREE.Vector3(...[0, 1, 2].map(r => lerp(moved(bone[i * 4 + 1], r), moved(bone[i * 4], r), bone[i * 4 + 2] / 255)));
   };
-}
-
-function randoms(count, seed) {
-  const rnd = seeded(seed);
-  const data = new Float32Array(count * 4);
-  for (let i = 0; i < data.length; i++) data[i] = rnd();
-  return data;
-}
-
-// Catmull-Rom su un numero: passa per b a t=0 e per c a t=1, senza fermarsi (a e d sono i
-// punti prima e dopo)
-const spline = (a, b, c, d, t) =>
-  0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
-
-// Dove sta ogni punto nella galassia, prima di comporre il fiore (aGal, vedi shaders.js): il
-// raggio, in raggi della galassia (fino a 1.3), e 1 se è una stella del nucleo. Il raggio cresce
-// con la distanza del punto dal centro del fiore, con un po' di caso: le stelle del nucleo vanno
-// nel cuore del bocciolo e quelle vicine restano vicine. E i raggi si distribuiscono come la luce
-// di una galassia vera: un nucleo piccolo e fitto e un disco che sfuma piano verso fuori
-function galaxyPlaces(skin, count) {
-  const rnd = seeded(77);
-  const R = 1.3;
-  const N = 1024;
-  const bulge = r => 5 * Math.exp(-r / 0.06);
-  const disk = r => Math.exp(-r / 0.32) * (1 - 0.75 * Math.exp(-r / 0.07));
-  // Quante stelle entro ogni raggio
-  const cdf = new Float64Array(N + 1);
-  for (let k = 1; k <= N; k++) {
-    const r = ((k - 0.5) / N) * R;
-    cdf[k] = cdf[k - 1] + r * (bulge(r) + disk(r));
-  }
-  // In ordine di distanza dal centro del fiore, a secchi (veloce, e il caso c'è già)
-  const B = 4096;
-  const slot = new Uint16Array(count);
-  const start = new Uint32Array(B + 1);
-  for (let i = 0; i < count; i++) {
-    const d = skin[i * 4 + 3] / 255 + (rnd() - 0.5) * 0.1;
-    slot[i] = Math.min(B - 1, Math.max(0, Math.floor(d * B)));
-    start[slot[i] + 1]++;
-  }
-  for (let k = 1; k <= B; k++) start[k] += start[k - 1];
-  const out = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const q = ((start[slot[i]]++ + 0.5) / count) * cdf[N];
-    let lo = 0;
-    let hi = N;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (cdf[mid] <= q) lo = mid;
-      else hi = mid;
-    }
-    const r = ((lo + (q - cdf[lo]) / (cdf[hi] - cdf[lo])) / N) * R;
-    out[i * 2] = r;
-    out[i * 2 + 1] = rnd() < bulge(r) / (bulge(r) + disk(r)) ? 1 : 0;
-  }
-  return out;
-}
-
-// Centro e grandezza del bocciolo della rosa: la stessa chiusura dello shader (warp, con
-// apertura 0), fatta qui su un campione dei petali
-function warpedBud(d, { axis: [ax, az], base, radius, lift, twist, taper }) {
-  const { header, position, normal, bones } = d;
-  const [lo, size] = [header.posMin, header.posSize];
   const points = [];
-  for (let i = 0; i < header.count; i += 31) {
-    if (normal[i * 4 + 3] !== 0) continue; // solo i petali
-    const q = [0, 1, 2].map(k => lo[k] + (size[k] * position[i * 3 + k]) / 65535);
-    const [x, y, z] = [0, 4, 8].map(o => bones[o] * q[0] + bones[o + 1] * q[1] + bones[o + 2] * q[2] + bones[o + 3]);
-    const r = Math.hypot(x - ax, z - az);
-    const g = radius * Math.tanh(r / radius);
-    const s = smoothstep(base - 0.45, base - 0.05, y);
-    const dd = r - g;
-    const th = Math.atan2(z - az, x - ax) + s * twist * dd;
-    const wy = y + s * lift * dd;
-    const rr = (r - s * dd) * (1 - taper * s * smoothstep(0, 1, wy));
-    points.push(new THREE.Vector3(ax + Math.cos(th) * rr, wy, az + Math.sin(th) * rr));
-  }
+  for (let i = 0; i < header.vertices; i += 7) if (part[i] < petals) points.push(at(i));
   const center = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(points.length);
-  const dist = points.map(p => p.distanceTo(center)).sort((a, b) => a - b);
-  return { center: center.toArray(), radius: dist[Math.floor(dist.length * 0.95)] };
+  const reach = points.map(p => p.distanceTo(center)).sort((a, b) => a - b);
+  return { center: center.toArray(), radius: reach[Math.floor(reach.length * 0.95)] };
 }
 
-// Da dove guarda la telecamera sul fiore aperto: la direzione del cielo che si vede dietro
-function lookDirection({ az, el }) {
-  return new THREE.Vector3(-Math.sin(az) * Math.cos(el), -Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
-}
+function createWorld(data, dust, pictures, flower, gl, onSlow) {
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hover = window.matchMedia('(hover: hover)').matches;
+  // Solo in sviluppo, per le prove dal browser: ?at=3 ferma l'arrivo al terzo secondo, e
+  // window.__flower.at lo sposta
+  const at = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('at') : null;
+  const debug = import.meta.env.DEV ? (window.__flower = { at: at === null ? null : Number(at) }) : null;
+  const frozen = at !== null;
+  const skip = !frozen && (still || played);
 
-function createWorld(data, flower) {
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const params = new URLSearchParams(window.location.search);
-  // Solo in sviluppo: ?at=6 ferma l'arrivo al sesto secondo, ?lite disegna pochi punti (per le
-  // prove in un browser senza scheda grafica)
-  const debugAt = import.meta.env.DEV ? Number(params.get('at') ?? NaN) : NaN;
-  const debug = !Number.isNaN(debugAt);
-  const lite = import.meta.env.DEV && params.has('lite');
-  const skipIntro = !debug && (reduce || played);
-  const mobile = window.innerWidth < 700;
-  const { header } = data;
-  const count = header.count;
-  const drawn = lite ? 12000 : mobile ? Math.round(count * flower.mobileShare) : count;
+  const bud = budOf(data, flower.petals);
+  if (debug) debug.bud = bud;
+  // La rosa ha petali con una cerniera, tutte alla stessa altezza circa: attorno a lì, sull'asse, la
+  // galassia gira e si chiude (vedi arrival.js)
+  const { hinges } = data.header;
+  const pivot = hinges ? [0, hinges.reduce((sum, h) => sum + h[1], 0) / hinges.length, 0] : bud.center;
+  const { galaxy, bud: closed, open } = flower.views;
+  const view = createView([{ target: pivot, ...galaxy }, { target: bud.center, ...closed }, open], still);
+  const light = createSkyLight(data.header.lightScale);
+  const lights = Object.values(LIGHTS).map(l => ({ ...l, direction: new THREE.Vector3() }));
 
-  const bones = new THREE.DataTexture(data.bones, header.bones * 3, header.frames, THREE.RGBAFormat, THREE.FloatType);
-  bones.needsUpdate = true;
-  const bud = flower.warp ? warpedBud(data, flower.warp) : { center: header.budCenter, radius: header.budRadius };
-
-  const uniforms = {
-    uBones: { value: bones },
-    uFrame: { value: 0 },
-    uFrames: { value: header.frames },
-    uPosMin: { value: new THREE.Vector3().fromArray(header.posMin) },
-    uPosSize: { value: new THREE.Vector3().fromArray(header.posSize) },
+  const u = {
+    ...flowerUniforms(data, flower.petals),
+    uClock: { value: 0 },
     uForm: { value: 0 },
+    uBloom: { value: -1 },
+    uCore: { value: new THREE.Vector3() },
     uReveal: { value: 0 },
-    uSkyReveal: { value: 0 },
     uTime: { value: 0 },
-    uScale: { value: 1 },
-    uPixel: { value: 1 },
-    uFocus: { value: 5 },
-    uAperture: { value: 2.2 },
-    uLight: { value: new THREE.Vector3() },
-    uEye: { value: new THREE.Vector3() },
-    // Luce di ogni punto: con meno punti (telefoni) ognuno brilla di più
-    uGain: { value: 1.15 * Math.min(1.6, Math.sqrt(180000 / drawn)) },
-    uBias: { value: 0.04 },
-    uGalaxyCenter: { value: new THREE.Vector3().fromArray(bud.center) },
-    uGalaxyBasis: { value: new THREE.Matrix3() },
-    uGalaxySize: { value: bud.radius * GALAXY.size },
-    uPartGain: { value: Array.from({ length: 8 }, (_, i) => flower.partGain[i] ?? 1) },
-    uFadeY: { value: new THREE.Vector2(-3.6, -2.2) },
-    uPollen: { value: 0 },
-    uWarp: { value: flower.warp ? 1 : 0 },
-    uWarpA: { value: new THREE.Vector4(...(flower.warp ? [...flower.warp.axis, flower.warp.base, flower.warp.radius] : [0, 0, 0, 1])) },
-    uWarpB: { value: new THREE.Vector4(...(flower.warp ? [flower.warp.lift, flower.warp.twist, flower.warp.taper, 0] : [0, 0, 0, 1])) },
-    uGrain: { value: 0 },
-    uRes: { value: new THREE.Vector2(1, 1) },
-    uZones: { value: Array.from({ length: ZONES }, () => new THREE.Vector4()) },
-    uZoneDepth: { value: new Array(ZONES).fill(0) },
-    uPulseTime: { value: [-1, -1, -1] },
-    uPulseColor: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+    uSkyOpen: { value: light.open },
+    uSkyBud: { value: light.bud },
+    uHeart: { value: new THREE.Vector3() },
+    uShade: { value: new THREE.Vector4() },
+    uAway: { value: new THREE.Vector3() },
+    uSheen: { value: new THREE.Color(0.34, 0.27, 0.62) },
+    uVeins: { value: flower.veins },
+    uEye: { value: new THREE.Vector4(...(flower.eye ?? [1, 1, 1, 0])) },
     uTintFrom: { value: new THREE.Vector4(1, 1, 1, 0) },
     uTintTo: { value: new THREE.Vector4(1, 1, 1, 0) },
     uTintFront: { value: 10 },
-    uPetals: { value: flower.petals },
-    uGlow: { value: 0 },
+    uWave: { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, 0, -1)) },
+    uFadeY: { value: new THREE.Vector2(-3.4, -1.9) },
+    uScale: { value: 1 },
+    uPixel: { value: 1 },
+    uFocus: { value: 5 },
+    uAperture: { value: 0 },
+    // Con meno grani (telefoni) ognuno brilla di più
+    uGain: { value: Math.min(1.5, Math.sqrt(GRAINS.wide / dust.count)) },
+    uGrain: { value: 0 },
+    uGalaxyCenter: { value: new THREE.Vector3(...pivot) },
+    uGalaxySize: { value: bud.radius * GALAXY.size },
+    uGalaxyTurn: { value: 0 },
+    uBreathFrom: { value: new THREE.Vector3() },
+    uBreathTo: { value: new THREE.Vector3(0, 0, -1) },
+    uBreath: { value: 0 },
   };
-  // Solo in sviluppo, per controllare dal browser: window.__flower.at sposta l'arrivo a quel secondo
-  if (debug) window.__flower = { uniforms, at: debugAt };
+  if (debug) debug.uniforms = u;
 
-  const disposables = [bones];
-  const keep = x => (disposables.push(x), x);
-  const noRaycast = () => null; // niente clic sui punti: sono tanti, e i clic sono della cartella
-  const pointsOf = (geometry, material, order = 0) => {
-    const p = new THREE.Points(geometry, material);
-    p.frustumCulled = false;
-    p.renderOrder = order;
-    p.raycast = noRaycast;
-    return p;
-  };
-  const additive = vertexShader =>
-    keep(new THREE.ShaderMaterial({ vertexShader, fragmentShader: FLOWER_FRAG, uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const sky = createSky(direction(open.az, open.el).negate(), pictures.sky);
+  const pose = createPose(data, u, gl);
+  const petals = createPetals(data, u);
+  const grains = createGrains(data, dust, u);
+  const disc = skip ? null : createDisc(data, dust, u, pictures.galaxy); // la luce della galassia
   const group = new THREE.Group();
+  group.add(sky.group, petals.object, grains.object);
+  if (disc) group.add(disc.object);
+  const lighten = () => {
+    grains.show(PACE.grains);
+    onSlow(reduced);
+  };
+  if (reduced) lighten();
 
-  // Cielo: le nebulose (dietro tutto) e le stelle
-  const nebula = keep(createNebula(lookDirection(flower.open), uniforms, mobile));
-  group.add(nebula.mesh);
-  group.add(pointsOf(keep(makeSky(lookDirection(flower.open))), additive(SKY_VERT)));
+  let warm = false; // la scheda grafica è pronta: la scena può comparire
+  group.visible = false;
+  const prepare = async (scene, camera) => {
+    await warmUp(gl, scene, camera, pose.prepare);
+    warm = group.visible = true;
+  };
+  let preparing = null;
 
-  // Fiore: i punti e, prima, la loro passata di profondità
-  const geometry = keep(new THREE.BufferGeometry());
-  geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3, true));
-  geometry.setAttribute('aNormal', new THREE.BufferAttribute(data.normal, 4, true));
-  geometry.setAttribute('aSkin', new THREE.BufferAttribute(data.skin, 4, false));
-  geometry.setAttribute('aRnd', new THREE.BufferAttribute(randoms(count, 20261201), 4));
-  geometry.setAttribute('aGal', new THREE.BufferAttribute(galaxyPlaces(data.skin, count), 2));
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
-  geometry.setDrawRange(0, drawn);
-  group.add(pointsOf(geometry, additive(FLOWER_VERT), 1));
-  // (la passata di profondità va prima di tutto, anche della cartella: così i petali la coprono)
-  group.add(pointsOf(geometry, keep(new THREE.ShaderMaterial({ vertexShader: DEPTH_VERT, fragmentShader: DEPTH_FRAG, uniforms, colorWrite: false })), -1));
-
-  // Polline (l'ibisco): copie di punti a caso delle antere, che il loro shader fa salire
-  if (flower.pollen && header.pollenPart >= 0) {
-    const all = [];
-    for (let i = 0; i < drawn; i++) if (data.normal[i * 4 + 3] === header.pollenPart) all.push(i);
-    const k = Math.min(all.length * 3, mobile ? 2500 : 6000);
-    const pick = seeded(3);
-    const pos = new Uint16Array(k * 3);
-    const nrm = new Int8Array(k * 4);
-    const skin = new Uint8Array(k * 4);
-    for (let j = 0; j < k; j++) {
-      const i = all[Math.floor(pick() * all.length)];
-      pos.set(data.position.subarray(i * 3, i * 3 + 3), j * 3);
-      nrm.set(data.normal.subarray(i * 4, i * 4 + 4), j * 4);
-      skin.set(data.skin.subarray(i * 4, i * 4 + 4), j * 4);
-    }
-    const g = keep(new THREE.BufferGeometry());
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3, true));
-    g.setAttribute('aNormal', new THREE.BufferAttribute(nrm, 4, true));
-    g.setAttribute('aSkin', new THREE.BufferAttribute(skin, 4, false));
-    g.setAttribute('aRnd', new THREE.BufferAttribute(randoms(k, 5), 4));
-    group.add(pointsOf(g, keep(new THREE.ShaderMaterial({ vertexShader: FLOWER_VERT, fragmentShader: FLOWER_FRAG, uniforms, defines: { POLLEN: '' }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 2));
-  }
-
-  // Telecamera: target, lato (az), altezza (el) e distanza, per la galassia, il bocciolo e il
-  // fiore aperto. Sugli schermi stretti si allontana, così il fiore aperto ci sta in largo
-  const views = [
-    { ...flower.bud, dist: flower.bud.dist * GALAXY.far, target: bud.center },
-    { ...flower.bud, target: bud.center },
-    { ...flower.open, target: flower.open.target },
-  ];
-  const keys = ['az', 'el', 'dist'];
-  const view = { target: new THREE.Vector3(), az: 0, el: 0, dist: 1 };
-  let farther = 1;
-  // c: 0 galassia, 0.5 bocciolo, 1 fiore aperto, su una curva che non si ferma nel mezzo
-  function viewAt(c) {
-    const seg = c < 0.5 ? 0 : 1;
-    const t = Math.min(1, (c - seg * 0.5) * 2);
-    const a = views[Math.max(0, seg - 1)];
-    const b = views[seg];
-    const cc = views[seg + 1];
-    const d = views[Math.min(2, seg + 2)];
-    for (const k of keys) view[k] = spline(a[k], b[k], cc[k], d[k], t);
-    view.target.set(...[0, 1, 2].map(i => spline(a.target[i], b.target[i], cc.target[i], d.target[i], t)));
-    view.dist *= farther;
-  }
-  function placeCamera(camera, sway) {
-    const az = view.az + sway + orbit.az;
-    const el = view.el + orbit.el;
-    const { dist, target } = view;
-    camera.position.set(target.x + Math.sin(az) * Math.cos(el) * dist, target.y + Math.sin(el) * dist, target.z + Math.cos(az) * Math.cos(el) * dist);
-    camera.lookAt(target);
-  }
-
-  // La galassia sta su un piano inclinato verso la telecamera, e un po' ruotato, così i bracci
-  // non sono dritti
-  {
-    const v = views[0];
-    const c = new THREE.Vector3(...v.target);
-    const toCam = new THREE.Vector3(Math.sin(v.az) * Math.cos(v.el), Math.sin(v.el), Math.cos(v.az) * Math.cos(v.el));
-    const up = new THREE.Vector3(0, 1, 0);
-    const upPerp = up.clone().sub(toCam.clone().multiplyScalar(up.dot(toCam))).normalize();
-    const normal = toCam.clone().multiplyScalar(Math.cos(0.95)).add(upPerp.multiplyScalar(Math.sin(0.95))).normalize();
-    const x = new THREE.Vector3().crossVectors(normal, toCam).normalize().applyAxisAngle(normal, 0.6);
-    const z = new THREE.Vector3().crossVectors(x, normal).normalize();
-    uniforms.uGalaxyBasis.value.set(x.x, normal.x, z.x, x.y, normal.y, z.y, x.z, normal.z, z.z);
-    uniforms.uGalaxyCenter.value.copy(c);
-  }
-
-  let clock = 0;
-  let time = 0;
-  let opened = false;
-  let openedAt = 0;
-  let light = 0;
-  let tintAt = -Infinity;
-  const waves = [null, null, null];
-  let lastPulse;
-  let lastEdge;
+  let clock = 0; // secondi dall'inizio dell'arrivo
+  let time = 0; // secondi, per quello che si muove sempre
+  let openedAt = Infinity;
   let width = 0;
   let height = 0;
+  let glow = 0;
+  let folderOpen = null;
+  let tintAt = -Infinity;
+  let waves = [];
+  let breath = 0;
+  let pace = frozen || reduced ? null : []; // quanto sono durati i primi fotogrammi (null: si è già deciso)
+  const lean = new THREE.Vector2();
+  const last = new THREE.Vector2();
+  const color = new THREE.Color();
+  const right = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  const toward = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
 
-  // La telecamera girata dal puntatore attorno al fiore (az, el: di quanto; to: dove va; v:
-  // velocità con cui continua a girare dopo averla lasciata). Solo a fiore aperto, e non quando
-  // si trascina un progetto (grabbing: ref)
-  const orbit = { az: 0, el: 0, toAz: 0, toEl: 0, v: 0, down: null, moving: false };
-  function listen(dom, grabbing) {
-    const down = e => {
-      if (!opened || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      orbit.down = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: performance.now() };
-      orbit.v = 0;
-    };
-    const move = e => {
-      const d = orbit.down;
-      if (!d || e.pointerId !== d.id) return;
-      if (grabbing?.current) {
-        orbit.down = null;
-        return;
-      }
-      if (!orbit.moving && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 5) return;
-      if (!orbit.moving) {
-        orbit.moving = true;
-        document.body.style.cursor = 'grabbing';
-      }
-      const k = ORBIT.speed / Math.max(height, 1);
-      const now = performance.now();
-      const daz = -(e.clientX - d.x) * k;
-      orbit.toAz += daz;
-      orbit.toEl = THREE.MathUtils.clamp(orbit.toEl + (e.clientY - d.y) * k, ORBIT.el[0] - flower.open.el, ORBIT.el[1] - flower.open.el);
-      orbit.v = lerp(orbit.v, daz / Math.max(0.008, (now - d.t) / 1000), 0.5);
-      Object.assign(d, { x: e.clientX, y: e.clientY, t: now });
-    };
-    const up = e => {
-      const d = orbit.down;
-      if (!d || e.pointerId !== d.id) return;
-      // Lasciata ferma, resta ferma; lasciata in corsa, continua un po'
-      if (performance.now() - d.t > 80) orbit.v = 0;
-      orbit.down = null;
-      if (orbit.moving) document.body.style.cursor = '';
-      orbit.moving = false;
-    };
-    dom.addEventListener('pointerdown', down);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => {
-      dom.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
+  // Le luci: attorno al fiore, un po' con la telecamera, un po' col puntatore, un po' da sole
+  function placeLights(pointer, dt) {
+    const free = pointer && !still ? 1 : 0;
+    lean.x = damp(lean.x, (pointer?.x ?? 0) * free, 1.8, dt);
+    lean.y = damp(lean.y, (pointer?.y ?? 0) * free, 1.8, dt);
+    const az = open.az + view.orbit.az * LIGHT.orbit + lean.x * LIGHT.pointer + LIGHT.drift * Math.sin(time * 0.23);
+    const el = open.el + lean.y * LIGHT.pointer * 0.6 + LIGHT.drift * 0.5 * Math.sin(time * 0.17 + 1);
+    direction(az, el, toward);
+    right.set(Math.cos(az), 0, -Math.sin(az));
+    up.crossVectors(toward, right);
+    basis.makeBasis(right, up, toward);
+    for (const l of lights) l.direction.copy(l.from).applyMatrix4(basis);
+    light.set(lights, hinges ? spin(u.uClock.value - 0.15) : 0);
   }
 
-  // L'orbita attorno al fiore, dove girano i progetti: ferma nel mondo, orizzontale rispetto
-  // alla telecamera sul fiore aperto ma inclinata di ring.tilt
-  // (gradi: col retro più in basso sembra più piatto e ci sta meglio sullo schermo), e in
-  // profondità lungo ring.depth volte il raggio, così quello davanti non diventa troppo grande.
-  // Sugli schermi stretti (i telefoni in verticale) è più stretta, ma profonda quasi il doppio
-  // e inclinata verso di noi, così sullo schermo si allunga in verticale: c'è poco spazio di
-  // lato e tanto in alto e in basso
-  function placeRing(ring, visibleHalf) {
-    const narrow = smoothstep(1.1, 0.6, width / height);
-    const az = flower.open.az;
-    const tilt = THREE.MathUtils.degToRad(lerp(flower.ring.tilt ?? 0, 30, narrow));
-    const deep = lerp(flower.ring.depth ?? 1, 1.9, narrow);
-    ring.center.fromArray(flower.ring.center);
-    ring.right.set(Math.cos(az), 0, -Math.sin(az));
-    ring.depth.set(-Math.sin(az) * Math.cos(tilt), Math.sin(tilt), -Math.cos(az) * Math.cos(tilt)).multiplyScalar(deep);
-    ring.radius = Math.min(flower.ring.radius, visibleHalf * lerp(0.82, 0.6, narrow));
-    return narrow;
+  // L'orbita dove girano i progetti. Se c'è spazio di lato gira attorno al fiore: ferma nel mondo,
+  // orizzontale ma col retro più in basso di ring.tilt (gradi: così sembra più piatta e ci sta meglio
+  // sullo schermo). Sugli schermi stretti finirebbe dentro i petali: allora sta in piedi davanti al
+  // fiore, rivolta verso di noi, stretta e alta come lo schermo
+  function placeRing(place, camera) {
+    const { ring } = place;
+    place.narrow = width / height < 1.15 ? 1 : 0;
+    if (place.narrow) {
+      camera.matrixWorld.extractBasis(right, up, toward);
+      ring.center.copy(view.target).addScaledVector(toward, 1.25).addScaledVector(up, 0.12);
+      const half = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * camera.position.distanceTo(ring.center);
+      ring.radius = Math.min(1.2, (half * width) / height - 0.36);
+      ring.right.copy(right);
+      ring.depth.copy(up).multiplyScalar(Math.min(1.5, half * 0.66) / ring.radius).addScaledVector(toward, -0.4);
+    } else {
+      const tilt = THREE.MathUtils.degToRad(flower.ring.tilt);
+      ring.center.fromArray(flower.ring.center);
+      ring.radius = flower.ring.radius;
+      ring.right.set(Math.cos(open.az), 0, -Math.sin(open.az));
+      direction(open.az, 0, ring.depth).multiplyScalar(-Math.cos(tilt)).setY(Math.sin(tilt));
+    }
   }
 
-  function resize(camera, w, h) {
-    width = w;
-    height = h;
-    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    farther = Math.max(1, 1.15 / (half * (w / h) * flower.open.dist));
-    camera.setViewOffset(w, h, 0, -h * COMPOSE, w, h);
-    camera.updateProjectionMatrix();
-  }
-
-  function update({ camera, size, gl }, delta, { place, glow, zones, pulse, edge, onOpen }) {
-    const dt = Math.min(delta, 0.05);
-    if (camera.fov !== 34) {
-      camera.fov = 34;
-      camera.near = 0.05;
-      camera.far = 120;
-    }
-    if (size.width !== width || size.height !== height) resize(camera, size.width, size.height);
-    nebula.bake(gl);
-    const dpr = gl.getPixelRatio();
-    uniforms.uScale.value = (height * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    uniforms.uPixel.value = dpr;
-    uniforms.uRes.value.set(width, height);
-
-    time += reduce ? 0 : dt;
-    clock = debug ? window.__flower.at : clock + dt;
-    const at = skipIntro ? 99 : clock;
-    const reveal = skipIntro ? (reduce ? 1 : smoothstep(0, T.settle, clock)) : smoothstep(0, T.reveal, clock);
-    const form = smoothstep(T.form[0], T.form[1], at);
-    // L'apertura parte già in movimento (non da ferma) e si posa piano alla fine
-    const x = Math.min(1, Math.max(0, (at - T.bloom[0]) / (T.bloom[1] - T.bloom[0])));
-    const bloom = 1 - (1 - x) ** 2.2;
-    if (at >= T.bloom[1] && !opened) {
-      opened = true;
-      openedAt = time;
-      if (!debug) played = true;
-      onOpen?.();
-    }
-    uniforms.uReveal.value = reveal;
-    uniforms.uSkyReveal.value = skipIntro ? reveal : smoothstep(0, T.reveal * 1.5, clock);
-    uniforms.uForm.value = form;
-    uniforms.uTime.value = time;
-    uniforms.uFrame.value = bloom * (header.frames - 1);
-    uniforms.uWarpB.value.w = bloom;
-    uniforms.uPollen.value = smoothstep(0.7, 1, bloom);
-    uniforms.uGrain.value = opened && !reduce ? (flower.grain ?? 0) * smoothstep(0, 3, time - openedAt) : 0;
-
-    // Telecamera: dalla galassia al bocciolo al fiore aperto in un'unica curva; poi la gira il
-    // puntatore (e lasciata in corsa continua un po', rallentando)
-    viewAt(smoothstep(0, T.camera, at));
-    if (!orbit.down && orbit.v !== 0) {
-      orbit.toAz += orbit.v * dt;
-      orbit.v *= Math.exp(-ORBIT.coast * dt);
-      if (Math.abs(orbit.v) < 0.002) orbit.v = 0;
-    }
-    orbit.az = reduce ? orbit.toAz : THREE.MathUtils.damp(orbit.az, orbit.toAz, 14, dt);
-    orbit.el = reduce ? orbit.toEl : THREE.MathUtils.damp(orbit.el, orbit.toEl, 14, dt);
-    placeCamera(camera, reduce ? 0 : 0.015 * Math.sin(time * 0.15) * bloom);
-    const focus = camera.position.distanceTo(view.target);
-    uniforms.uFocus.value = focus;
-    // La galassia è nitida come in una foto del cielo; il fiore ha la sua profondità di campo
-    uniforms.uAperture.value = lerp(0.6, 2.2, form);
-    uniforms.uEye.value.copy(camera.position);
-    uniforms.uLight.value.copy(LIGHT).applyQuaternion(camera.quaternion);
-
-    // La cartella: sopra il cuore del fiore, rivolta verso di noi. Mentre il fiore si apre si
-    // compone, col tempo e non con i petali (che si aprono quasi tutti subito): dal fondo del
-    // bocciolo sale un vortice di punti che vanno sulla sua faccia (gather) e dietro di loro,
-    // dal basso, lei diventa solida (solid); quando il fiore si posa compare la scritta (reveal).
-    // L'orbita attorno al fiore si stringe sugli schermi stretti
-    const p = place.current;
-    const { from, to, size: folderSize } = flower.folder;
-    p.position.set(...to);
-    p.heart.set(...from);
-    p.quaternion.copy(camera.quaternion);
-    p.scale = (folderSize / 0.7) * (mobile ? 1.4 : 1);
-    p.shown = bloom > 0 && form > 0.97;
-    p.gather = ramp(FOLDER.gather, x);
-    p.solid = ramp(FOLDER.solid, x);
-    p.reveal = smoothstep(...FOLDER.reveal, x);
-    p.interactive = opened;
-    const visibleHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * focus * (width / height);
-    p.narrow = placeRing(p.ring, visibleHalf);
-
-    // Luce del cuore quando la cartella è aperta
-    const target = glow?.current ?? 0;
-    light += reduce ? target - light : (target - light) * Math.min(1, dt * 3);
-    uniforms.uGlow.value = light;
-    // Onde: una nuova quando la cartella la chiede, nel posto libero o in quello della più vecchia
-    if (lastPulse === undefined) lastPulse = pulse?.current ?? null;
-    if (pulse?.current && pulse.current !== lastPulse) {
-      lastPulse = pulse.current;
-      if (!reduce) {
-        let s = waves.indexOf(null);
-        if (s < 0) s = waves.reduce((oldest, w, i) => (w.at < waves[oldest].at ? i : oldest), 0);
-        waves[s] = { at: time, color: new THREE.Color(lastPulse.color) };
-      }
-    }
-    waves.forEach((w, i) => {
-      if (w && time - w.at > PULSE_LIFE) waves[i] = null;
-      uniforms.uPulseTime.value[i] = waves[i] ? time - waves[i].at : -1;
-      if (waves[i]) uniforms.uPulseColor.value[i].copy(waves[i].color);
-    });
-    // Colore dei petali: quello della cartella aperta, che arriva dal centro con l'onda
-    if (lastEdge === undefined) lastEdge = edge?.current ?? null;
-    if ((edge?.current ?? null) !== lastEdge) {
-      lastEdge = edge.current;
-      uniforms.uTintFrom.value.copy(uniforms.uTintTo.value);
-      if (lastEdge?.color) {
-        const c = new THREE.Color(lastEdge.color);
-        uniforms.uTintTo.value.set(c.r, c.g, c.b, TINT);
+  // Colore dei petali e onda di luce, quando la cartella si apre e si chiude
+  function followFolder(place, dt) {
+    glow = still ? Number(Boolean(place.open)) : damp(glow, place.open ? 1 : 0, 3, dt);
+    color.set(place.open ?? folderOpen ?? '#7c4dff').multiplyScalar(lerp(GLOW.closed, GLOW.open, glow) * smooth([0, 1], place.solid) * data.header.heartScale);
+    u.uHeart.value.set(color.r, color.g, color.b);
+    // L'ombra sta sotto di lei, attorno alla sua scritta
+    const { x, y, z } = place.position;
+    u.uShade.value.set(x, y - 0.42 * place.scale, z, SHADE * smooth([0, 1], place.solid));
+    if (place.open !== folderOpen) {
+      u.uTintFrom.value.copy(u.uTintTo.value);
+      if (place.open) {
+        color.set(place.open);
+        u.uTintTo.value.set(color.r, color.g, color.b, TINT.amount);
+        if (!still) waves = [{ at: time, color: color.clone() }, ...waves].slice(0, WAVES);
       } else {
-        uniforms.uTintTo.value.w = 0;
+        u.uTintTo.value.w = 0;
       }
-      tintAt = reduce ? -Infinity : time;
+      tintAt = still ? -Infinity : time;
+      folderOpen = place.open;
     }
-    uniforms.uTintFront.value = Math.min((time - tintAt) * TINT_SPEED, 10);
-
-    // Zone attorno alle cartelle e alle loro scritte (le manda la cartella, in px CSS dall'alto)
-    const zs = uniforms.uZones.value;
-    zs.forEach(z => z.set(0, 0, 0, 0));
-    (zones?.current ?? []).slice(0, ZONES).forEach((z, i) => {
-      if (!z) return;
-      zs[i].set(z[0], height - z[1], z[2], z[3]);
-      uniforms.uZoneDepth.value[i] = z[4] ?? 0;
+    u.uTintFront.value = Math.min((time - tintAt) * TINT.speed, 10);
+    u.uWave.value.forEach((v, i) => {
+      const w = waves[i];
+      if (w && time - w.at < WAVE_LIFE) v.set(w.color.r, w.color.g, w.color.b, time - w.at);
+      else v.w = -1;
     });
+  }
+
+  function keepPace(delta) {
+    if (pace.push(delta) < PACE.frames) return;
+    const usual = pace.sort((a, b) => a - b)[PACE.frames >> 1];
+    pace = null;
+    if (usual * PACE.slow < 1) return;
+    reduced = gl.getPixelRatio() * Math.max(PACE.least, Math.sqrt(1 / (usual * PACE.good)));
+    lighten();
+  }
+
+  function update({ camera, size, scene, pointer: mouse }, delta, place) {
+    preparing ??= prepare(scene, camera).catch(error => console.error(error));
+    if (!warm) return;
+    if (pace) keepPace(delta);
+    const dt = Math.min(delta, 0.05);
+    if (size.width !== width || size.height !== height) {
+      ({ width, height } = size);
+      view.resize(camera, width, height);
+    }
+    const pointer = hover ? mouse : null;
+    const dpr = gl.getPixelRatio();
+    u.uScale.value = (height * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+    u.uPixel.value = dpr;
+
+    time += still ? 0 : dt;
+    clock = frozen ? debug.at : clock + dt;
+    const t = skip ? 99 : clock;
+    // La stessa ora, per la cartella
+    const folder = skip && !still ? lerp(T.gather[0], T.label[1], clock / T.back) : t - (flower.folder.late ?? 0);
+    const opened = folder >= T.open;
+    if (opened && openedAt === Infinity) {
+      openedAt = time;
+      played ||= !frozen;
+    }
+    const reveal = skip ? (still ? 1 : smooth([0, T.settle], clock)) : smooth([0, T.reveal], clock);
+    const form = ramp(T.form, t);
+    u.uReveal.value = reveal;
+    u.uClock.value = t;
+    u.uForm.value = 1.1 * form * (0.25 + 0.75 * smooth([0, 0.5], form));
+    u.uBloom.value = hinges ? blooming(t) : t - T.bloom;
+    const core = CORE.light * smooth(CORE.on, t) * (1 - smooth(CORE.off, t));
+    u.uCore.value.set(core, core * 0.95, core * 0.9);
+    u.uTime.value = time;
+    u.uGalaxyTurn.value = GALAXY.turn * Math.min(clock, 8);
+    u.uGrain.value = still ? 0 : smooth([0, 3], time - openedAt);
+
+    view.update(camera, smooth([0, T.camera], t), opened ? pointer : null, dt);
+    const focus = camera.position.distanceTo(view.target);
+    u.uFocus.value = focus;
+    // La galassia è nitida come in una foto del cielo; il fiore ha la sua profondità di campo
+    u.uAperture.value = lerp(0.5, 1.6, form);
+    placeLights(pointer, dt);
+
+    // Il puntatore: dove passa, i grani si sollevano
+    if (pointer) {
+      const speed = last.distanceTo(pointer) / Math.max(dt, 0.004);
+      last.copy(pointer);
+      breath = damp(breath, opened && !still && !view.orbit.moving ? Math.min(1, speed * 0.9) : 0, speed > 0.2 ? 7 : 1.6, dt);
+      u.uBreath.value = breath;
+      u.uBreathFrom.value.copy(camera.position);
+      u.uBreathTo.value.set(pointer.x, pointer.y, 0.5).unproject(camera).sub(camera.position).normalize();
+    }
+
+    // La cartella, sopra il cuore del fiore e rivolta verso di noi
+    // (sugli schermi stretti è più grande, e sta un po' più in alto)
+    place.position.set(...flower.folder.to);
+    place.position.y += 0.06 * place.narrow;
+    place.heart.set(...flower.folder.from);
+    place.quaternion.copy(camera.quaternion);
+    place.shown = folder > T.gather[0];
+    place.gather = ramp(T.gather, folder);
+    place.solid = ramp(T.solid, folder);
+    place.reveal = smooth(T.label, folder);
+    place.interactive = opened;
+    camera.getWorldDirection(u.uAway.value);
+    placeRing(place, camera);
+    place.scale = (flower.folder.size / 0.7) * lerp(1, 1.4, place.narrow);
+    followFolder(place, dt);
+
+    if (debug) Object.assign(debug, { place, camera });
+    if (disc) disc.object.visible = form < 1;
+    grains.object.visible = reveal > 0;
+    if (hinges) {
+      grains.forming(t < FORMING[1]);
+      petals.forming(t < FORMING[1]);
+      petals.object.visible = t > FORMING[0];
+    }
+    pose.render();
+    sky.update(reveal, reveal * lerp(0.12, 1, smooth(T.nebula, t)), dpr);
   }
 
   return {
     group,
     update,
-    listen,
-    dispose: () => disposables.forEach(x => x.dispose()),
+    listen: (dom, place) => view.listen(dom, () => openedAt < Infinity, () => place.grabbing),
+    dispose() {
+      [sky, pose, petals, grains, disc].forEach(x => x?.dispose());
+    },
   };
 }
 
-// flower: la configurazione (src/data/flowers.js) · place: ref con createPlace() (place.js), che la
-// cartella legge · glow, zones, pulse, edge, grabbing: ref scritti dalla cartella (luce quando è
-// aperta, zone sgombre, onde di luce, colore dei petali, se si sta trascinando un progetto)
-// · onOpen: a fiore aperto
-function FlowerWorld({ flower, place, glow, zones, pulse, edge, grabbing, onOpen }) {
-  const [data, setData] = useState(null);
+// flower: la configurazione (src/data/flowers.js) · place: ref con createPlace(), quello che il
+// fiore e la cartella si dicono (place.js) · onSlow(dpr): la scheda grafica non ce la fa, meglio
+// disegnare a questa risoluzione
+function FlowerWorld({ flower, place, onSlow }) {
+  const gl = useThree(s => s.gl);
+  const [world, setWorld] = useState(null);
   useEffect(() => {
+    let made = null;
     let alive = true;
-    loadFlower(flower.file).then(
-      d => alive && setData(d),
+    // (senza una delle immagini la scena si vede lo stesso)
+    Promise.all([loadFlower(flower), loadGrains(flower), loadSky().catch(() => null), loadGalaxy().catch(() => null)]).then(
+      ([data, dust, sky, galaxy]) => {
+        if (!alive) return;
+        made = createWorld(data, dust, { sky, galaxy }, flower, gl, onSlow);
+        setWorld(made);
+      },
       error => console.error(error),
     );
     return () => {
       alive = false;
+      setWorld(null);
+      made?.dispose();
     };
-  }, [flower.file]);
-  const world = useMemo(() => (data ? createWorld(data, flower) : null), [data, flower]);
-  useEffect(() => () => world?.dispose(), [world]);
-  const dom = useThree(s => s.gl.domElement);
-  useEffect(() => world?.listen(dom, grabbing), [world, dom, grabbing]);
-  useFrame((state, delta) => world?.update(state, delta, { place, glow, zones, pulse, edge, onOpen }));
-  return world ? <primitive object={world.group} /> : null;
+  }, [flower, gl, onSlow]);
+  useEffect(() => world?.listen(gl.domElement, place.current), [world, gl, place]);
+  useFrame((state, delta) => world?.update(state, delta, place.current));
+  return world && <primitive object={world.group} />;
 }
 
 export default FlowerWorld;

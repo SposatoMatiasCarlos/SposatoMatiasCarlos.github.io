@@ -11,9 +11,48 @@
 }
 
 .project-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.45);
+  background-color: rgba(0, 0, 0, 0.45);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
+}
+
+/* Uscita: la scheda e lo sfondo svaniscono, mentre il <dialog>, già chiuso, resta a vista. Il raggio
+   della sfocatura non cambia mai: animarlo fermava tutta la pagina per qualche decimo di secondo.
+   Solo dove c'è `overlay`, che lo tiene davanti a tutto: altrove (Safari, Firefox) la scheda, uscita
+   dal suo posto, salterebbe altrove prima di sparire, e allora si chiude e basta */
+@supports (overlay: auto) {
+  .project-dialog {
+    --out: 200ms ease;
+    transition:
+      display var(--out) allow-discrete,
+      overlay var(--out) allow-discrete;
+  }
+
+  .project-dialog::backdrop {
+    transition:
+      display var(--out) allow-discrete,
+      overlay var(--out) allow-discrete,
+      opacity var(--out);
+  }
+
+  .project-dialog__card {
+    transition:
+      opacity var(--out),
+      transform var(--out);
+  }
+
+  .project-dialog:not([open]) {
+    pointer-events: none;
+  }
+
+  .project-dialog:not([open])::backdrop {
+    opacity: 0;
+  }
+
+  .project-dialog:not([open]) .project-dialog__card {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
 }
 
 /* Entrata: la scheda sale appena, lo sfondo dietro si scurisce e si sfoca, il testo compare.
@@ -37,11 +76,10 @@
   max-height: calc(100dvh - 32px);
   overflow: auto;
   padding: 28px 28px 26px;
-  background: var(--glass);
+  background-color: var(--glass);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: 24px;
+  border-radius: 16px;
   box-shadow: var(--glass-shadow);
 }
 
@@ -87,7 +125,7 @@
   font: 0.74rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text);
   background: rgba(255, 255, 255, 0.07);
-  border-radius: 999px;
+  border-radius: 6px;
 }
 
 .project-dialog__links {
@@ -135,27 +173,33 @@
   font-weight: 500;
   color: var(--text-h);
   text-decoration: none;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0;
+  border-radius: 9px;
   cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.project-dialog__link:active,
+.project-dialog__close:active {
+  transform: scale(0.97);
 }
 
 .project-dialog__link:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .project-dialog__link--primary {
   color: #000000;
   background: var(--text-h);
-  border-color: var(--text-h);
 }
 
 .project-dialog__link--primary:hover {
   color: #ffffff;
   background: var(--accent);
-  border-color: var(--accent);
 }
 
 .project-dialog__close {
@@ -170,9 +214,11 @@
   color: var(--text-h);
   background: rgba(255, 255, 255, 0.08);
   border: 0;
-  border-radius: 50%;
+  border-radius: 9px;
   cursor: pointer;
-  transition: background 150ms ease;
+  transition:
+    background-color 180ms ease,
+    transform 180ms ease;
 }
 
 .project-dialog__close:hover {
@@ -181,14 +227,14 @@
 
 .project-dialog__close:focus-visible,
 .project-dialog__link:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-soft);
   outline-offset: 2px;
 }
 
 @media (max-width: 480px) {
   .project-dialog__card {
     padding: 24px 22px 22px;
-    border-radius: 20px;
+    border-radius: 14px;
   }
 
   .project-dialog h2 {
@@ -204,7 +250,7 @@
 
 @keyframes project-dialog-backdrop {
   from {
-    background: rgba(0, 0, 0, 0);
+    background-color: rgba(0, 0, 0, 0);
   }
 }
 
@@ -215,6 +261,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .project-dialog,
+  .project-dialog::backdrop,
+  .project-dialog * {
+    transition: none;
+  }
+
   .project-dialog[open],
   .project-dialog[open]::backdrop,
   .project-dialog[open] .project-dialog__card > * {

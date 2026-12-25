@@ -1,6 +1,6 @@
 import './BackButton.css';
 
-// Pillola di vetro in basso a sinistra: lì non copre i titoli delle pagine incluse
+// Pannello di vetro in basso a sinistra: lì non copre i titoli delle pagine incluse
 // (fcpp leases ha il titolo in alto a sinistra, bkch un pannello in basso a destra)
 function BackButton({ onClick }) {
   return (
