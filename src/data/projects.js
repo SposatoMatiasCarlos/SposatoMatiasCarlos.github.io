@@ -86,4 +86,17 @@ export const projects = [
     tags: ['Python', 'pandas', 'Jupyter', 'Plotly'],
     repo: 'https://github.com/SposatoMatiasCarlos/hci-anime-analysis',
   },
+  // TEMPORANEO: anteprima del sito di Patrucitos. Per toglierlo basta cancellare questa voce e la
+  // cartella public/patrucito, che contiene il sito già costruito.
+  {
+    id: 'patrucitos',
+    featured: true,
+    title: 'patrucitos',
+    name: 'Patrucitos',
+    kind: 'Handmade crochet & 3D prints',
+    description:
+      'The showcase of a small family workshop: crochet bags, crocheted toys and small 3D prints. A single cord, drawn in WebGL, writes the name and runs down the whole page. Colours, name keychains and photo lithophanes can be tried live. Work in progress.',
+    tags: ['React', 'WebGL', 'Vite'],
+    links: [{ label: 'Open the site', href: '/patrucito/' }],
+  },
 ];
