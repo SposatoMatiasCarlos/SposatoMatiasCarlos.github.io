@@ -86,6 +86,19 @@ export const projects = [
     tags: ['Python', 'pandas', 'Jupyter', 'Plotly'],
     repo: 'https://github.com/SposatoMatiasCarlos/hci-anime-analysis',
   },
+  // Il sito già costruito sta in public/yachtsvoiliers: lo aggiorna `npm run pubblica` dalla cartella
+  // del progetto (unity/YachtsVoiliers).
+  {
+    id: 'yachts-voiliers',
+    featured: true,
+    title: 'yachts voiliers',
+    name: 'Yachts Voiliers',
+    kind: 'Smart controls & custom boat consoles',
+    description:
+      'The new website for a business that fits smart controls and custom consoles on small and medium motorboats. A 3D boat, moored at night, runs behind the pages: its lights, engine, anchor and bilge pump can be tried live, by hand or by voice. A console drawn in CAD can be restyled piece by piece and, while scrolling, turns into the photo of the real one. In five languages. Work in progress.',
+    tags: ['React', 'TypeScript', 'three.js', 'CadQuery'],
+    links: [{ label: 'Open the site', href: '/yachtsvoiliers/' }],
+  },
   // TEMPORANEO: anteprima del sito di Patrucitos. Per toglierlo basta cancellare questa voce e la
   // cartella public/patrucito, che contiene il sito già costruito.
   {
